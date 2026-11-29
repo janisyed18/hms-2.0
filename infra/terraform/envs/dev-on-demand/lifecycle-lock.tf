@@ -8,10 +8,10 @@ variable "enable_lifecycle_lock" {
 }
 
 resource "aws_dynamodb_table" "lifecycle_lock" {
-  count            = var.enable_lifecycle_lock ? 1 : 0
-  name             = "hms-dev-on-demand-lifecycle"
-  billing_mode     = "PAY_PER_REQUEST"
-  hash_key         = "LockName"
+  count                       = var.enable_lifecycle_lock ? 1 : 0
+  name                        = "hms-dev-on-demand-lifecycle"
+  billing_mode                = "PAY_PER_REQUEST"
+  hash_key                    = "LockName"
   deletion_protection_enabled = true
 
   attribute {
