@@ -41,7 +41,7 @@ def valid_app() -> dict[str, str]:
         "NOTIFICATION_CHANNEL_MODE": "console",
     })
     for key in preflight.PRIVATE_KEYS:
-        app[key] = "test-only-random-placeholder-no-production-secrets-" + "x" * 50
+        app[key] = "CI_SYNTHETIC_FAKE_SECRET_" + "x" * 50
     return app
 
 
