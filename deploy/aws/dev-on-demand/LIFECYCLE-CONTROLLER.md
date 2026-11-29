@@ -98,3 +98,23 @@ restart/other-replica races and incomplete data, and returns an
 observational result. It is not a stop permission and cannot prove that
 new RPCs are blocked after the sample. The controller still needs an
 authenticated AWS ECS task-inventory check and a global admission barrier.
+
+## API request and ECS signer inventory probes
+
+The single-process API now tracks in-flight /api/ request lifetimes
+and exposes only aggregate counters via a loopback-only internal endpoint
+when the synthetic Dev write-fence setting is configured. The local
+on_demand_http_activity_probe takes two snapshots, checks process generation,
+counter consistency and stable zero activity. A passing result covers only
+one process at that time, never all API instances or future arrivals.
+
+The separate read-only signer_ecs_inventory.py checks approved AWS account,
+exact hms-dev-certificate-engine service, rollout stability, and all tasks
+belonging to its Fargate family. It prevents mistaking a sampled signer
+process for the only task when another standalone task exists. Pair it with
+the private gRPC activity sampler. The current deployments have not enabled
+that gRPC RPC or been inventoried live with this script.
+
+Remaining requirements: external write exclusion, authenticated host and
+ECS evidence, real queue/migration drain, attested off-host backup and
+business-data restoration, fenced locking and independent stop approval.

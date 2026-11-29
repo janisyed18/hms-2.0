@@ -328,6 +328,49 @@ write barrier and always reports `sufficient_to_stop_ec2=false`.
 An authenticated ECS desired/running count of exactly one and verified
 write admission barrier remain independent mandatory checks.
 
+## API in-flight activity observations (not an authorization)
+
+The backend now has a loopback-only internal activity endpoint at
+/_internal/on-demand/http-activity, available only inside the synthetic Dev
+API container with the on-demand write fence enabled. Existing ECS API
+deployments leave it disabled, and Nginx does not proxy this path.
+
+The endpoint exposes process generation, started/completed API requests,
+active API requests and active writes; it never includes request URLs, header
+values, tokens or customer data. Execute the two-sample observer inside a
+running on-demand API container:
+
+    docker compose --env-file /etc/hms-on-demand/images.env \
+      -f deploy/aws/dev-on-demand/compose.yml \
+      exec -T api python -m hms_backend.app.tooling.on_demand_http_activity_probe
+
+Exit 0 means one sampled process had zero active /api/ requests and no new
+requests between samples; exit 2 means work was seen, and exit 1 means the
+observation is unavailable or inconsistent. The output always explicitly
+denies stop authorization. Health endpoints are excluded to avoid treating
+readiness checks as application work; multiple server processes require
+separate verification.
+
+## Read-only exact ECS signer task inventory
+
+From an approved workstation with read-only AWS credentials:
+
+    python3 deploy/aws/dev-on-demand/scripts/signer_ecs_inventory.py \
+      --profile hf-dev --expected-account REVIEWED-12-DIGIT-ACCOUNT
+
+This verifies exact AWS account, ECS service/deployment stability, one
+running signer Fargate task in the service and task family, no pending tasks
+or unaccounted-for standalone tasks, and matching task ARN/definition.
+Only STS identity and ECS list/describe calls are made. No signing secrets
+are read, and this does not prove current or future Render RPC inactivity.
+
+For future safe shutdown: enforce external ingress and write fences first,
+verify durable HMS/Celery work, sample API and Fargate signer activity while
+both are running, stop application containers after proper draining,
+recheck Docker and backup/recovery evidence, and require independently
+authenticated AWS/SSM observations and a held distributed lifecycle lock.
+No part of this PR permits StopInstances.
+
 ## Remaining mandatory phases
 
 1. Approve operating model for the isolated on-demand Fargate signer.
