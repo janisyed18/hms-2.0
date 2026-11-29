@@ -58,6 +58,18 @@ class OnDemandDevFoundationTests(unittest.TestCase):
         self.assertIn('security_groups = [ingress.value]', old_main)
         self.assertIn('description     = "Approved on-demand Dev EC2 to dedicated signing engine"', old_main)
 
+    def test_lifecycle_mutex_defaults_to_disabled_and_has_no_stop_role(self):
+        source = (BASE / "lifecycle-lock.tf").read_text(encoding="utf-8")
+        self.assertIn('variable "enable_lifecycle_lock"', source)
+        self.assertIn('default     = false', source)
+        self.assertIn('billing_mode                = "PAY_PER_REQUEST"', source)
+        self.assertIn('deletion_protection_enabled = true', source)
+        self.assertIn('server_side_encryption {', source)
+        self.assertIn('prevent_destroy = true', source)
+        self.assertNotIn('ttl {', source)
+        self.assertNotIn('"ec2:StopInstances"', source)
+        self.assertIn('RuntimeState = "unconfigured"', self.main)
+
     def test_reviewed_account_region_and_ami_required(self):
         self.assertIn('data.aws_caller_identity.current.account_id == var.expected_account_id', self.main)
         self.assertIn('data.aws_subnet.dev.vpc_id == var.vpc_id', self.main)

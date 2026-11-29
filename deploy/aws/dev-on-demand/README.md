@@ -190,6 +190,49 @@ failure-recovery procedures. The disposable Docker test has not been exercised
 on the real AWS runtime by CI; current tests use fake Docker commands.
 
 
+## Exclusive lifecycle lock and local Docker probe (review-only)
+
+The DynamoDB table in `infra/terraform/envs/dev-on-demand/lifecycle-lock.tf`
+uses pay-per-request billing, SSE and deletion protection, but the Terraform
+flag `enable_lifecycle_lock = false` leaves it unprovisioned by default.
+**No IAM role can modify it** in this PR. The CLI below is a design interface;
+it requires independent approval and a narrowly scoped AWS identity before use.
+
+```bash
+python3 deploy/aws/dev-on-demand/scripts/lifecycle_lock.py \
+  --acquire --execute --confirm-protected-environment \
+  --profile hf-dev --expected-account REVIEWED-12-DIGIT-ID
+# Record the unique owner token securely; do not put it in public CI logs.
+python3 deploy/aws/dev-on-demand/scripts/lifecycle_lock.py \
+  --check --owner REVIEWED-32-HEX-OWNER \
+  --profile hf-dev --expected-account REVIEWED-12-DIGIT-ID
+python3 deploy/aws/dev-on-demand/scripts/lifecycle_lock.py \
+  --release --execute --confirm-protected-environment \
+  --owner REVIEWED-32-HEX-OWNER \
+  --profile hf-dev --expected-account REVIEWED-12-DIGIT-ID
+```
+
+The mutex refuses overlapping writers with atomic conditional writes; release
+requires the original owner. It has **no automatic TTL**: a stranded lock
+requires independent review before manual recovery. This prevents an elapsed
+lease from allowing a second operator to overlap a still-running backup.
+
+The separate read-only probe checks Compose service health and confirms that
+API/proxy/worker/Beat/migrate are not running, while PostgreSQL and Redis are
+healthy. It does not touch containers:
+
+```bash
+python3 deploy/aws/dev-on-demand/scripts/docker_shutdown_probe.py \
+  --images-file /etc/hms-on-demand/images.env
+```
+
+**Neither a held lock nor a passing Docker probe authorizes stopping EC2.**
+Remaining mandatory data sources include external write fencing, Celery broker
+queues, signer quiescence, notification outbox, SSM-proven host identity, off-host
+backup and independently verified restoration. The existing
+`shutdown_admission.py` cannot authenticate supplied JSON.
+See `LIFECYCLE-CONTROLLER.md` for the next implementation boundary.
+
 ## Remaining mandatory phases
 
 1. Approve operating model for the isolated on-demand Fargate signer.
