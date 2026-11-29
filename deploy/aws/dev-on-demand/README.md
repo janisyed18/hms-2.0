@@ -1,0 +1,99 @@
+# HMS AWS on-demand Dev container runtime (Phase B)
+
+**Validation-only, not ready for AWS deployment or cutover.** This deployment
+definition is separate from the repository-root local `docker-compose.yml`.
+It does NOT provision or run the signing private key on EC2.
+
+## Architecture
+
+- PostgreSQL 16 and Redis 7 run on a **separately encrypted/mounted data EBS**.
+  No published DB/Redis ports. Redis must require authentication.
+- API, worker and beat use the **same immutable ECR backend digest**.
+  The worker and beat are opt-in with `--profile background`, NOT started by
+  default. Zero instances of either means no background notification delivery.
+- The signing engine remains the **existing isolated ECS/Fargate gRPC service**
+  using its independently restricted signing role. Before any cutover, enable
+  verified EC2-to-engine VPC networking and validate its certificate PKI.
+- Nginx runs unprivileged and terminates TLS at 8443, published on host 443.
+  Only CloudFront's origin-facing managed prefix list may reach the host.
+  Never allow direct public access to 8000, 50051, 5432 or 6379.
+
+## Required host-only files (never commit or put in CI artifacts)
+
+Under root-owned `/etc/hms-on-demand`:
+- `images.env`: immutable ECR/OCI image references for PostgreSQL, Redis,
+  backend and nginx-unprivileged, plus HMS_CONFIG_DIR and HMS_DATA_ROOT
+- `app.env`: deployed, **non-default** browser auth, DB/Redis credentials,
+  origin secret, S3 media/history config, exact HTTPS staff + inspector origins,
+  and external `CERTIFICATE_SERVICE_ADDRESS`
+- `postgres_password`: random PostgreSQL password (never a default)
+- `redis.conf`: Redis requirepass + persistence, with a random password
+- `root-ca.cert.pem`: public trust anchor of the EXISTING certificate chain
+- `tls/fullchain.pem`, `tls/privkey.pem`: verified origin certificate/key,
+  with an automated renewal strategy and nginx-readable restricted permissions
+
+A complete account-specific provisioning mechanism, including a safe secret
+delivery process, is NOT implemented in this PR. The foundation instance role
+has an explicit denial on all Secrets Manager secret values. Do not broaden
+its signing-key permissions to make this runtime appear ready.
+
+Mount an encrypted EBS volume at `/srv/hms-data` **by stable filesystem UUID**.
+Do not format an existing volume. Precreate `postgres` and `redis` dirs with
+correct container UID ownership. Use SELinux/AppArmor where supported, avoid
+Docker socket mounting, use IMDSv2 and SSM rather than SSH.
+
+`images.env` example placeholders (never use literal placeholders):
+```dotenv
+HMS_CONFIG_DIR=/etc/hms-on-demand
+HMS_DATA_ROOT=/srv/hms-data
+HMS_BACKEND_IMAGE=000000000000.dkr.ecr.ap-southeast-2.amazonaws.com/hms-dev-api@sha256:<64-hex>
+HMS_POSTGRES_IMAGE=postgres@sha256:<64-hex>
+HMS_REDIS_IMAGE=redis@sha256:<64-hex>
+HMS_PROXY_IMAGE=nginxinc/nginx-unprivileged@sha256:<64-hex>
+```
+
+The app env file must at least contain the fields checked in
+`scripts/preflight.py`, including:
+`ENVIRONMENT=dev`, `AUTH_MODE=bearer`,
+`AUTH_DEV_HEADERS_ENABLED=false`,
+`AUTH_DEV_ALLOW_ROLE_FALLBACK=false`,
+`AUTH_BROWSER_COOKIE_SECURE=true`, `OBJECT_STORAGE_BACKEND=s3`,
+`DATABASE_URL`, `REDIS_URL`, `CERTIFICATE_SERVICE_ADDRESS`,
+`SECURITY_EDGE_SHARED_SECRET`, `CERTIFICATE_TRUST_ANCHOR_PATH`,
+`AUTH_BROWSER_ALLOWED_ORIGINS`, `PUBLIC_BASE_URL`,
+`AUTH_BEARER_HMAC_SECRET`, `AUTH_MFA_ENCRYPTION_KEY`,
+`AUTH_RECOVERY_CODE_PEPPER`, `AUTH_PASSWORD_RESET_ENCRYPTION_KEY`,
+`OBJECT_STORAGE_S3_BUCKET` and `HISTORY_OBJECT_STORAGE_S3_BUCKET`.
+
+**Do not** run `docker compose up` before an approved source-of-secrets,
+certificate chain, VPC signer connection and encrypted data mount are verified.
+
+## Read-only validation on an approved host
+
+```bash
+python3 deploy/aws/dev-on-demand/scripts/preflight.py \
+  --images /etc/hms-on-demand/images.env \
+  --app /etc/hms-on-demand/app.env \
+  --config-dir /etc/hms-on-demand \
+  --data-dir /srv/hms-data
+```
+
+The preflight prints only generic pass/fail and never prints secret contents.
+It checks configuration structure and filesystem safety, but does not replace
+TLS-chain verification, database restore tests or end-to-end testing.
+
+## Remaining mandatory phases
+
+1. Approve operating model for the isolated on-demand Fargate signer.
+   The existing Dev deploy preflight currently requires signer desiredCount >=1
+   and is not compatible with indiscriminate zero-scaling.
+2. Add scoped role and workload identities (S3 access, non-signing secrets,
+   TLS cert lifecycle), and dedicated reviewed Terraform plan/review/apply.
+3. Create a safe lifecycle controller: lock, lease/expiry, SSM verified boot,
+   migrations, job draining, verified backups, post-stop checks.
+4. Preview through real HTTPS origin, test XFF spoofing/cookies/MFA/certificates,
+   retest scheduling and inspector offline sync; then review reversible cutover.
+5. Retire old RDS/Redis/ALB/ECS **only by separately approved plan**, after
+   restore rehearsal. Keep PKI secrets and Object Lock history.
+
+Static validation: `python3 -m unittest discover -s deploy/aws/dev-on-demand/tests -v`.
