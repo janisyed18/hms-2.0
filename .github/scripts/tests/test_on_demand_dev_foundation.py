@@ -39,7 +39,7 @@ class OnDemandDevFoundationTests(unittest.TestCase):
         self.assertIn('encrypted             = true', self.main)
         self.assertIn('resource "aws_ebs_volume" "data"', self.main)
         self.assertGreaterEqual(self.main.count("prevent_destroy = true"), 2)
-        self.assertIn('disable_api_termination     = true', self.main)
+        self.assertRegex(self.main, r"(?m)^\s*disable_api_termination\s*=\s*true\s*$")
         self.assertNotRegex(self.main, r"(?m)^\s*user_data\s*=")
 
     def test_no_secret_value_access_by_instance(self):
