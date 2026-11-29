@@ -10,6 +10,7 @@ does NOT authorize EC2 shutdown.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import stat
@@ -101,11 +102,64 @@ class DockerRestore:
         except ValueError as exc:
             raise RestoreError("Unable to verify restored schema") from exc
 
+
+    def public_table_row_counts(self, cid: str) -> dict[str, int]:
+        """Count every public base table without emitting any row contents."""
+        names = self.command([
+            "docker", "exec", cid, "psql", "-X", "-U", "hms", "-d", "hms",
+            "-At", "-v", "ON_ERROR_STOP=1", "-c",
+            "SELECT table_name FROM information_schema.tables "
+            "WHERE table_schema='public' AND table_type='BASE TABLE' "
+            "ORDER BY table_name",
+        ], timeout=30)
+        tables = names.splitlines()
+        require(0 < len(tables) <= 256 and len(tables) == len(set(tables)),
+                "Missing, excessive or duplicate restored tables")
+        # Only conventional lowercase PostgreSQL identifiers are permitted.
+        # Refuse unusual quoted names rather than constructing unsafe SQL.
+        require(all(re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", n) for n in tables),
+                "Unexpected PostgreSQL table identifier")
+        results: dict[str, int] = {}
+        for name in tables:
+            value = self.command([
+                "docker", "exec", cid, "psql", "-X", "-U", "hms", "-d", "hms",
+                "-At", "-v", "ON_ERROR_STOP=1", "-c",
+                'SELECT count(*) FROM public."' + name + '"',
+            ], timeout=30)
+            try:
+                count = int(value)
+            except ValueError as exc:
+                raise RestoreError("Unable to verify exact table row counts") from exc
+            require(count >= 0, "Invalid restored row count")
+            results[name] = count
+        return results
+
     def remove(self, cid: str) -> None:
         self.command(["docker", "rm", "--force", cid], timeout=60)
 
 
-def rehearse(docker: Any, image: str, archive: Path) -> dict[str, Any]:
+def validate_expected_counts(manifest: Any) -> dict[str, int]:
+    """Strict optional source manifest. Its provenance is NOT authenticated."""
+    require(isinstance(manifest, dict) and set(manifest) == {"schema", "tables"},
+            "Invalid source row-count manifest")
+    require(type(manifest["schema"]) is int and manifest["schema"] == 1,
+            "Unsupported row-count manifest")
+    counts = manifest["tables"]
+    require(isinstance(counts, dict) and 0 < len(counts) <= 256,
+            "Empty or excessive source row-count set")
+    for key, value in counts.items():
+        require(isinstance(key, str) and
+                bool(re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", key)),
+                "Invalid source table identifier")
+        require(type(value) is int and value >= 0,
+                "Invalid source table row count")
+    return counts
+
+
+def rehearse(
+    docker: Any, image: str, archive: Path, *,
+    expected_counts: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     require(bool(IMAGE.fullmatch(image)), "Digest-pinned image required")
     require(archive.is_file() and not archive.is_symlink(),
             "Regular non-symlink archive required")
@@ -114,6 +168,8 @@ def rehearse(docker: Any, image: str, archive: Path) -> dict[str, Any]:
     with archive.open("rb") as stream:
         require(stream.read(5) == b"PGDMP", "Not a custom-format PostgreSQL dump")
 
+    verified_source = (validate_expected_counts(expected_counts)
+                       if expected_counts is not None else None)
     cid = None
     try:
         cid = docker.start(image)
@@ -125,9 +181,23 @@ def rehearse(docker: Any, image: str, archive: Path) -> dict[str, Any]:
         tables = docker.public_tables(cid)
         require(type(tables) is int and tables > 0,
                 "Restored database has no verifiable public tables")
+        row_match = False
+        digest = None
+        if verified_source is not None:
+            counts = docker.public_table_row_counts(cid)
+            require(counts == verified_source and len(counts) == tables,
+                    "Restored row counts do not match the source manifest")
+            digest = hashlib.sha256(
+                json.dumps(counts, sort_keys=True,
+                           separators=(",", ":")).encode("utf-8")
+            ).hexdigest()
+            row_match = True
         result = {"local_restore_drill_passed": True, "public_table_count": tables,
+                  "source_manifest_row_counts_match": row_match,
+                  "row_counts_sha256": digest,
                   "isolated_network": True, "ephemeral_storage": True,
-                  "authenticated_shutdown_evidence": False}
+                  "authenticated_shutdown_evidence": False,
+                  "sufficient_to_stop_ec2": False}
     finally:
         # If cleaning up fails, report failure; never leave a test database
         # mistaken for a fully validated restore.
@@ -143,6 +213,9 @@ def main() -> int:
     parser.add_argument("--image", required=True, help="Reviewed PostgreSQL 16 image digest")
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--data-dir", type=Path, default=Path("/srv/hms-data"))
+    parser.add_argument("--expected-counts-manifest", type=Path,
+                        help="Optional protected source JSON counts manifest; "
+                             "does not authenticate the producer")
     args = parser.parse_args()
     if not (args.execute and args.confirm_synthetic_only):
         print("BLOCKED: explicit execution and synthetic-data confirmation required",
@@ -155,7 +228,19 @@ def main() -> int:
                 args.data_dir.resolve()), "Archive must be staged within EBS")
         require(stat.S_IMODE(args.archive.stat().st_mode) & 0o077 == 0,
                 "Archive permissions must prohibit group/other access")
-        receipt = rehearse(DockerRestore(), args.image, args.archive)
+        expected = None
+        if args.expected_counts_manifest is not None:
+            file = args.expected_counts_manifest
+            require(file.is_absolute() and not file.is_symlink()
+                    and file.resolve().is_relative_to(args.data_dir.resolve()),
+                    "Source manifest must be a private EBS file")
+            require(file.is_file() and file.stat().st_size <= 32768 and
+                    stat.S_IMODE(file.stat().st_mode) & 0o077 == 0,
+                    "Source manifest missing or unsafe permissions")
+            expected = json.loads(file.read_text(encoding="utf-8"))
+        receipt = rehearse(
+            DockerRestore(), args.image, args.archive, expected_counts=expected,
+        )
     except (RestoreError, OSError, ValueError, TypeError):
         print("BLOCKED: isolated PostgreSQL restoration was not verified",
               file=sys.stderr)
