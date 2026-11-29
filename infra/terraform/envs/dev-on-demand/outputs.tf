@@ -27,3 +27,8 @@ output "instance_profile_name" {
   value       = aws_iam_instance_profile.instance.name
   description = "SSM + read-only approved ECR images; secret-value access denied."
 }
+
+output "runtime_start_role_arn" {
+  description = "Manual OIDC role for powering on the prepared host; null unless explicitly enabled."
+  value       = var.enable_runtime_start_role ? aws_iam_role.runtime_start[0].arn : null
+}
