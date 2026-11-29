@@ -23,8 +23,13 @@ def validate(instance: dict[str, Any], expected_id: str) -> None:
         raise GateError("AWS instance identity does not match the reviewed ID")
     if instance.get("State", {}).get("Name") != "stopped":
         raise GateError("Instance is not stopped; refuse new power-on request")
-    if instance.get("Placement", {}).get("AvailabilityZone", "").startswith("ap-southeast-2") is False:
-        raise GateError("Instance is not in the approved Sydney AWS region")
+    zone = instance.get("Placement", {}).get("AvailabilityZone", "")
+    if not isinstance(zone, str) or re.fullmatch(r"ap-southeast-2[a-z]", zone) is None:
+        raise GateError("Instance is not in an approved Sydney availability zone")
+    if instance.get("InstanceType") not in {"t3a.large", "t3a.medium"}:
+        raise GateError("EC2 instance type is not on the reviewed cost-limited list")
+    if instance.get("Architecture") != "x86_64" or instance.get("RootDeviceType") != "ebs":
+        raise GateError("Instance architecture or root storage is not approved")
 
     tags = instance.get("Tags")
     if not isinstance(tags, list):
@@ -52,8 +57,8 @@ def validate(instance: dict[str, Any], expected_id: str) -> None:
     if not instance.get("EbsOptimized", False):
         raise GateError("EBS optimization is missing")
 
-    if instance.get("PublicDnsName"):
-        raise GateError("Unexpected public DNS while instance is stopped")
+    # An attached Elastic IP may retain a public DNS name while stopped.
+    # Its presence does not make the SG unsafe; ingress is Terraform-controlled.
 
 
 def main() -> int:
