@@ -15,10 +15,10 @@ provider "aws" {
 
   default_tags {
     tags = {
-      Project       = "hms"
-      Environment   = "dev-on-demand"
-      ManagedBy     = "terraform"
-      DataClass     = "synthetic-only"
+      Project     = "hms"
+      Environment = "dev-on-demand"
+      ManagedBy   = "terraform"
+      DataClass   = "synthetic-only"
     }
   }
 }
