@@ -10,10 +10,10 @@ import asyncio
 import json
 import re
 import sys
-from typing import Any
+from typing import Any, cast
 
 import grpc  # type: ignore[import-untyped]
-from google.protobuf import empty_pb2, wrappers_pb2
+from google.protobuf import empty_pb2, wrappers_pb2  # type: ignore[import-untyped]
 
 from hms_backend.app.core.config import settings
 
@@ -51,7 +51,7 @@ def validate_snapshot(snapshot: Any) -> dict[str, Any]:
         snapshot["render_started"] - snapshot["render_finished"],
         "Signer activity counters are inconsistent",
     )
-    return snapshot
+    return cast(dict[str, Any], snapshot)
 
 
 def assess_samples(first: Any, second: Any) -> dict[str, Any]:

@@ -11,7 +11,9 @@ from hms_backend.app.tooling.on_demand_signer_probe import (
 IDENTITY = "a" * 32
 
 
-def sample(started: int = 5, finished: int = 5, generation: str = IDENTITY) -> dict:
+def sample(
+    started: int = 5, finished: int = 5, generation: str = IDENTITY
+) -> dict[str, int | str]:
     return {
         "schema": 1,
         "server_generation": generation,
@@ -50,7 +52,7 @@ def test_active_render_is_not_quiescent() -> None:
     (sample(), {**sample(), "server_generation": "unknown"}),
 ])
 def test_invalid_or_ambiguous_signer_observation_fails_closed(
-    first: dict, second: dict,
+    first: dict[str, int | str], second: dict[str, int | str],
 ) -> None:
     with pytest.raises(SignerActivityError):
         assess_samples(first, second)
