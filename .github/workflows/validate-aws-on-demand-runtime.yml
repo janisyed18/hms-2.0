@@ -52,11 +52,17 @@ jobs:
           } > "$tmp/images.env"
           docker compose --env-file "$tmp/images.env" -f deploy/aws/dev-on-demand/compose.yml \
             --profile background config --format json > "$tmp/structure.json"
-          python3 - "$tmp/structure.json" <<'PY'
+          docker compose --env-file "$tmp/images.env" -f deploy/aws/dev-on-demand/compose.yml \
+            --profile release config --format json > "$tmp/release.json"
+          python3 - "$tmp/structure.json" "$tmp/release.json" <<'PY'
           import json, sys
           x = json.load(open(sys.argv[1], encoding="utf-8"))
           s = x["services"]
           assert set(s) == {"postgres", "redis", "api", "worker", "beat", "proxy"}
+          release = json.load(open(sys.argv[2], encoding="utf-8"))["services"]
+          assert "migrate" not in s, "normal startup must not auto-run migrations"
+          assert release["migrate"]["command"] == ["alembic", "upgrade", "head"]
+          assert "worker" not in release and "beat" not in release
           for name in ("postgres", "redis", "api", "worker", "beat"):
               assert not s[name].get("ports"), f"{name} exposes host ports"
           ports = s["proxy"].get("ports", [])
