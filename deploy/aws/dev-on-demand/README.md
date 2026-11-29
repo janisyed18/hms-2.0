@@ -159,6 +159,37 @@ drained all queues/jobs and maintained an exclusive lock through the full
 operation. The new script never fabricates that evidence.
 
 
+## Isolated local restore drill (not a stop authorization)
+
+A separate, explicit restoration smoke test is provided at
+scripts/restore_drill.py. Stage a verified **synthetic-only** custom-format
+backup on encrypted EBS with owner-only file permissions. On a reviewed
+machine with Docker and a pinned official PostgreSQL 16 image digest:
+
+```bash
+python3 deploy/aws/dev-on-demand/scripts/restore_drill.py \
+  --execute --confirm-synthetic-only \
+  --image 'REVIEWED-POSTGRES16-IMAGE@sha256:REVIEWED-DIGEST' \
+  --archive /srv/hms-data/staging/verified-postgres.dump \
+  --data-dir /srv/hms-data
+```
+
+It launches an isolated PostgreSQL 16 container with no network, no published
+ports, no existing HMS database volumes, a read-only container root, and
+temporary in-memory PG storage. It restores the archive with pg_restore
+--exit-on-error, queries the count of public tables, and removes the disposable
+container on success or failure. No live HMS database is modified and no AWS
+API is called. On failure to clean up the test container, the command fails.
+
+This is a **local restore smoke test**, not a cryptographically authenticated
+restore attestation or full data-integrity proof. Before any stop controller is
+authorized, compare expected domain-table row counts/checksums against the
+original database, audit the restore context, authenticate the evidence through
+a trusted controller, verify available storage for the restore, and test
+failure-recovery procedures. The disposable Docker test has not been exercised
+on the real AWS runtime by CI; current tests use fake Docker commands.
+
+
 ## Remaining mandatory phases
 
 1. Approve operating model for the isolated on-demand Fargate signer.

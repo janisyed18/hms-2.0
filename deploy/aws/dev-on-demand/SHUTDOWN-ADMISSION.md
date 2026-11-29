@@ -58,3 +58,13 @@ does not submit StopInstances requests or attest to a restore.
 A future shutdown workflow must separately authenticate the full quiescence
 barrier and recent restore drill, cross-check the independently collected
 AWS/SSM state, and hold a distributed lock until EC2 is confirmed stopped.
+
+## Isolated restore smoke test
+
+scripts/restore_drill.py is an explicitly gated Docker-only restoration test
+using a temporary network-isolated PostgreSQL 16 container. It does not touch
+live PostgreSQL volumes or call AWS; cleanup is mandatory. It proves that
+pg_restore can restore the archive and that its public tables are queryable,
+but it does not prove domain-level data correctness or establish independent
+authenticated recovery evidence for StopInstances. Do not set the shutdown
+evidence's restore_drill_passed flag from an untrusted local JSON receipt.
