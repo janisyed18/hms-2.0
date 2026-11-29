@@ -116,13 +116,13 @@ resource "aws_iam_instance_profile" "instance" {
 }
 
 resource "aws_instance" "dev" {
-  ami                         = var.reviewed_ami_id
-  instance_type               = var.instance_type
-  subnet_id                   = var.public_subnet_id
-  vpc_security_group_ids      = [aws_security_group.origin.id]
-  iam_instance_profile        = aws_iam_instance_profile.instance.name
-  associate_public_ip_address = false
-  disable_api_termination     = true
+  ami                                  = var.reviewed_ami_id
+  instance_type                        = var.instance_type
+  subnet_id                            = var.public_subnet_id
+  vpc_security_group_ids               = [aws_security_group.origin.id]
+  iam_instance_profile                 = aws_iam_instance_profile.instance.name
+  associate_public_ip_address          = false
+  disable_api_termination              = true
   instance_initiated_shutdown_behavior = "stop"
 
   metadata_options {
