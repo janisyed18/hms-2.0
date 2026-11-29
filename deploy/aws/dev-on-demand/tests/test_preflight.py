@@ -61,6 +61,18 @@ class PreflightTests(unittest.TestCase):
         with self.assertRaises(preflight.PreflightError):
             preflight.check_values(valid_images(), app)
 
+    def test_inline_trust_anchor_override_refused(self):
+        app = valid_app()
+        app["CERTIFICATE_TRUST_ANCHOR_PEM"] = "FAKE_CA"
+        with self.assertRaises(preflight.PreflightError):
+            preflight.check_values(valid_images(), app)
+
+    def test_weak_signing_secret_refused(self):
+        app = valid_app()
+        app["SECURITY_EDGE_SHARED_SECRET"] = "local-only-default"
+        with self.assertRaises(preflight.PreflightError):
+            preflight.check_values(valid_images(), app)
+
     def test_insecure_cookie_refused(self):
         app = valid_app()
         app["AUTH_BROWSER_COOKIE_SECURE"] = "false"
