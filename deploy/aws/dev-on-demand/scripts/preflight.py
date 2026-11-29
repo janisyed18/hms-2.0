@@ -91,6 +91,7 @@ def check_values(images: dict[str, str], app: dict[str, str]) -> None:
         value = app.get(key, "")
         require(len(value) >= 32 and not re.search(r"example|change|default|local-only|placeholder", value, re.I),
                 f"Missing or placeholder secret: {key}")
+    require(not app.get("CERTIFICATE_TRUST_ANCHOR_PEM"), "Inline trust anchor must not override mounted CA")
     require(app["DATABASE_URL"].startswith("postgresql+asyncpg://") and
             "@postgres:5432/" in app["DATABASE_URL"], "Database must use the private Docker Postgres host")
     require(app["REDIS_URL"].startswith("redis://:") and "@redis:6379/" in app["REDIS_URL"],
@@ -114,7 +115,7 @@ def check_values(images: dict[str, str], app: dict[str, str]) -> None:
             "Public and staff URLs must match configured browser origins")
 
 
-def check_host(config_dir: Path, data_dir: Path) -> None:
+def check_host(config_dir: Path, data_dir: Path, app: dict[str, str] | None = None) -> None:
     require(config_dir.is_absolute() and data_dir.is_absolute(),
             "Configuration and EBS paths must be absolute")
     require(config_dir != data_dir and config_dir != Path("/") and data_dir != Path("/"),
@@ -135,6 +136,17 @@ def check_host(config_dir: Path, data_dir: Path) -> None:
     require(bool(re.search(r"(?m)^requirepass\s+\S{32,}\s*$", redis)) and
             not re.search(r"REPLACE|DEFAULT|CHANGEME", redis, re.I),
             "Redis password missing or placeholder")
+    if app is not None:
+        from urllib.parse import unquote
+        db_password = unquote(urlsplit(app["DATABASE_URL"]).password or "")
+        redis_password = unquote(urlsplit(app["REDIS_URL"]).password or "")
+        postgres_password = (config_dir / "postgres_password").read_text(encoding="utf-8").rstrip("\n")
+        match = re.search(r"(?m)^requirepass\s+(\S+)\s*$", redis)
+        require(len(db_password) >= 24 and db_password == postgres_password,
+                "Postgres app password does not match the private secret file")
+        require(len(redis_password) >= 24 and match is not None and
+                redis_password == match.group(1),
+                "Redis app password does not match the private config")
 
 
 def run(images: Path, app: Path, config_dir: Path | None, data_dir: Path | None) -> None:
@@ -142,7 +154,7 @@ def run(images: Path, app: Path, config_dir: Path | None, data_dir: Path | None)
     if config_dir is not None or data_dir is not None:
         require(config_dir is not None and data_dir is not None,
                 "Host filesystem validation requires both config and data paths")
-        check_host(config_dir, data_dir)
+        check_host(config_dir, data_dir, parse_env(app))
 
 
 def main() -> int:
