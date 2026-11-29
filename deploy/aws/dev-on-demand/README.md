@@ -371,6 +371,46 @@ recheck Docker and backup/recovery evidence, and require independently
 authenticated AWS/SSM observations and a held distributed lifecycle lock.
 No part of this PR permits StopInstances.
 
+## Read-only AWS pre-stop reconciliation (no stop authority)
+
+The following utilities now cover the AWS control-plane evidence *only*:
+`scripts/host_reconciliation.py` checks reviewed EC2 identity, healthy
+instance/system status, encrypted synthetic-only EBS data volume, a recent
+online SSM agent and strongly consistent DynamoDB lock ownership.
+`scripts/pre_stop_review.py` combines this with exact Fargate signer task
+inventory and independent S3 backup version readback, then **rechecks lock
+ownership**. These tools do not send SSM commands or change EC2 state.
+
+Example, only after the dedicated lock has been provisioned through a
+reviewed Terraform apply, the running host is manually tagged ready after
+bootstrap, and a versioned off-host synthetic-data backup exists:
+
+```sh
+python3 deploy/aws/dev-on-demand/scripts/pre_stop_review.py \
+  --profile hf-dev --expected-account REVIEWED-12-DIGIT-ID \
+  --instance-id i-REVIEWED-ID --lock-owner PRIVATE-32-HEX-OWNER \
+  --bucket APPROVED-PRIVATE-VERSIONED-BUCKET \
+  --key hms/dev-on-demand/backups/REVIEWED-OBJECT \
+  --version-id REVIEWED-OBJECT-VERSION \
+  --sha256 REVIEWED-64-HEX-DIGEST
+```
+
+**All successful reports still return
+`stop_authorized=false` and `sufficient_to_stop_ec2=false`.**
+An online SSM Agent does not prove that the mount is formatted, application
+processes have drained, or the actual host has been attested. The task
+inventory does not block new certificate renders. The S3 object checksum does
+not establish transaction ordering, a fresh post-fence backup, or successful
+business-data restoration. The dedicated lifecycle lock is disabled by
+default; these commands cannot pass until its infrastructure and operator
+access have been approved.
+
+Do not copy positive results into a fabricated
+`shutdown_admission.py` JSON report. A future protected controller must
+collect SSM host evidence itself, fence all writers, correlate each source
+under the same lock, verify a real isolated recovery drill and protect the
+stop-only identity from bypass or races.
+
 ## Remaining mandatory phases
 
 1. Approve operating model for the isolated on-demand Fargate signer.

@@ -118,3 +118,25 @@ that gRPC RPC or been inventoried live with this script.
 Remaining requirements: external write exclusion, authenticated host and
 ECS evidence, real queue/migration drain, attested off-host backup and
 business-data restoration, fenced locking and independent stop approval.
+
+## Phase D4 — AWS identity and recovery-readiness review
+
+The read-only `host_reconciliation.py` verifies an approved running
+instance, IMDSv2 hop limit 1, encrypted synthetic EBS volume, EC2/system
+status checks, a fresh SSM agent heartbeat and the operator's strongly
+consistent DynamoDB lock ownership. It rechecks lock ownership at the
+end of the sequence to detect simple cross-actor races.
+
+The new `pre_stop_review.py` coordinates this evidence with the exact
+ECS signer inventory and an exact-version encrypted S3 GET/re-hash. It
+checks the lock again after the potentially long backup readback and
+fails closed if any source cannot be trusted. It is **read-only AWS
+inventory**, not a shutdown controller. Its status is always blocked
+for EC2 stop because host process-level evidence and a global write
+fence are not yet independently authenticated.
+
+The missing trust boundary is material: a green test run, operator
+JSON, or accessible SSM agent is not an independently authenticated
+host workload attestation. Do not add an EC2 StopInstances IAM policy
+or scheduled stop job before a separate SSM trust design and recovery
+rehearsal are verified with real synthetic Dev infrastructure.
