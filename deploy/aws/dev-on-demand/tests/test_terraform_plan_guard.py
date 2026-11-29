@@ -44,6 +44,16 @@ class TerraformPlanGuardTests(unittest.TestCase):
                         ("create", "delete"), ("forget",)):
             self.blocked(plan(*actions))
 
+    def test_read_only_aws_data_sources_are_allowed_but_not_trusted(self):
+        item = plan("read", address="data.aws_subnet.dev",
+                    type_name="aws_subnet", name="dev")
+        item["resource_changes"][0]["mode"] = "data"
+        result = guard.validate(item)
+        self.assertEqual(result["candidate_non_destructive_actions"]["read"], 1)
+        self.assertFalse(result["apply_authorized"])
+        item["resource_changes"][0]["change"]["actions"] = ["update"]
+        self.blocked(item)
+
     def test_existing_rds_update_or_delete_never_passes(self):
         for actions in (("update",), ("create",), ("delete",)):
             self.blocked(plan(

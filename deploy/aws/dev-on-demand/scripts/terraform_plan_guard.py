@@ -74,16 +74,18 @@ def validate(plan: Any) -> dict[str, Any]:
             isinstance(action, str) for action in actions
         ), "Unknown Terraform actions")
         action = tuple(actions)
+        mode = record.get("mode", "managed")
+        require(mode in ("managed", "data"), "Unknown Terraform resource mode")
         require(action in ALLOWED_ACTIONS,
                 "Destructive, replacement or unrecognized Terraform action")
+        require(mode != "data" or action in (("read",), ("no-op",)),
+                "Terraform data source cannot be modified")
         # Existing Terraform owns RDS/Redis/Fargate/PKI/history. This script
-        # must not quietly validate updates or imported identities as safe.
+        # must not quietly validate updates or imports as safe.
         require(not (
-            action != ("no-op",)
+            mode == "managed" and action != ("no-op",)
             and (type_name, resource_name) in PROTECTED_EXISTING
         ), "Protected existing HMS resource cannot change in this review")
-        require(record.get("mode", "managed") == "managed",
-                "Non-managed resource change cannot be assessed")
         counts[action[0]] += 1
 
     drift = plan.get("resource_drift", [])
