@@ -94,6 +94,30 @@ async def test_probe_denies_remote_peer_and_non_get(
         assert (await local.post(ENDPOINT)).status_code == 404
 
 
+@pytest.mark.asyncio
+async def test_exception_path_always_clears_active_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "environment", "dev")
+    monkeypatch.setattr(
+        settings, "on_demand_write_fence_path", "/run/hms-maintenance/state",
+    )
+
+    async def failing(_scope: Scope, _receive: Receive, _send: Send) -> None:
+        raise RuntimeError("synthetic test failure")
+
+    app = OnDemandHttpActivityMiddleware(failing)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test",
+    ) as client:
+        with pytest.raises(RuntimeError, match="synthetic test failure"):
+            await client.post("/api/v1/test")
+        status = (await client.get(ENDPOINT)).json()
+    assert status["active_api_requests"] == 0
+    assert status["active_api_writes"] == 0
+    assert status["api_started"] == status["api_finished"] == 1
+
+
 def example(
     started: int = 4, finished: int = 4, active: int = 0
 ) -> dict[str, int | str]:

@@ -92,6 +92,11 @@ def check_values(images: dict[str, str], app: dict[str, str]) -> None:
         value = app.get(key, "")
         require(len(value) >= 32 and not re.search(r"example|change|default|local-only|placeholder", value, re.I),
                 f"Missing or placeholder secret: {key}")
+    # The internal API activity meter is process-local; multiple Uvicorn
+    # processes would cause the loopback probe to undercount work.
+    require(not any(app.get(key) for key in
+                    ("WEB_CONCURRENCY", "UVICORN_WORKERS", "GUNICORN_CMD_ARGS")),
+            "Unexpected multi-process API configuration")
     require(not app.get("CERTIFICATE_TRUST_ANCHOR_PEM"), "Inline trust anchor must not override mounted CA")
     require(app["DATABASE_URL"].startswith("postgresql+asyncpg://") and
             "@postgres:5432/" in app["DATABASE_URL"], "Database must use the private Docker Postgres host")

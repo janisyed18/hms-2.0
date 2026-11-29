@@ -51,6 +51,13 @@ class PreflightTests(unittest.TestCase):
     def test_clean_structure(self):
         preflight.check_values(valid_images(), valid_app())
 
+    def test_unexpected_multiworker_override_refused(self):
+        for name in ("WEB_CONCURRENCY", "UVICORN_WORKERS", "GUNICORN_CMD_ARGS"):
+            app = valid_app()
+            app[name] = "4"
+            with self.assertRaises(preflight.PreflightError):
+                preflight.check_values(valid_images(), app)
+
     def test_unpinned_images_refused(self):
         images = valid_images()
         images["HMS_BACKEND_IMAGE"] = "example.registry/backend:latest"
