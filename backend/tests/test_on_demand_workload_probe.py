@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from hms_backend.app.tooling.on_demand_workload_probe import (
@@ -117,7 +118,7 @@ async def test_real_database_counts_detect_pending_work() -> None:
 async def test_database_missing_table_never_reports_zero() -> None:
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     try:
-        with pytest.raises(Exception):
+        with pytest.raises(OperationalError):
             await database_counts(engine)
     finally:
         await engine.dispose()
@@ -128,7 +129,7 @@ def test_broker_counts_check_unacked_and_priorities() -> None:
     assert len(observed) == len(QUEUE_KEYS) + 2
     assert observed["redis_unacked_hash"] == 1
     assert observed["redis_unacked_index"] == 1
-    assert observed["redis_queue_" + "celery".encode().hex()] == 2
+    assert observed["redis_queue_" + b"celery".hex()] == 2
 
 
 def test_celery_worker_response_must_be_live_and_stable() -> None:
