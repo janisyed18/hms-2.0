@@ -10,6 +10,7 @@ AWS control-plane response into a trusted host shutdown attestation.
 
 | Gate | Code delivery | Live proof required / current disposition |
 | --- | --- | --- |
+| Existing billable Dev baseline | `current_dev_baseline.py` with exact-account ECS/RDS/Redis/ALB inventory and fake-AWS tests | Run live read-only capture, reconcile monthly service costs (including unlisted network/S3), compare before/after. **NO-GO**; savings unverified |
 | Foundation EC2/EBS/SSM/CloudFront-only SG | Terraform prepared, separate state, default `RuntimeState=unconfigured` | Account, AMI, region, SG, encrypted volumes and IAM plan reviewed. **NO-GO** until apply is approved |
 | Exclusive lifecycle operations | Disabled-by-default encrypted DynamoDB mutex; conditional acquire/release | Enable only with reviewed Terraform plan, scoped controller IAM, lock recovery SOP. **NO-GO** |
 | Host identity and SSM status | `host_reconciliation.py` verifies expected tags, EBS encryption, status checks, SSM heartbeat and lock ownership | Real account evidence needed; online SSM != host process attestation. **NO-GO** |

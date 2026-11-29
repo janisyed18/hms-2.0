@@ -467,6 +467,34 @@ This ensures every reported table count uses one MVCC database snapshot;
 it does **not** prove that external writers were fenced, that dump and
 manifest were captured at the same snapshot, or that all row contents match.
 
+## D6: snapshot the currently billable Dev service capacity (read-only)
+
+Before evaluating any cost reduction, a trusted operator with **read-only**
+AWS access can inventory the current pre-cutover service capacity:
+
+```sh
+python3 deploy/aws/dev-on-demand/scripts/current_dev_baseline.py \
+  --profile hf-dev --expected-account REVIEWED-12-DIGIT-ACCOUNT
+```
+
+The command checks account identity first and then the exact HMS Dev
+ECS cluster/services (API, worker, Beat, signer), encrypted RDS PostgreSQL,
+Redis ElastiCache cluster and application ALB. It returns sanitized
+resource types, sizes, ECS task counts and statuses only. It does NOT
+collect RDS endpoints, credentials, signing keys or customer data and
+uses no AWS write APIs. An absent, duplicated or mismatched resource
+fails closed. It is suitable for operator review, not cost accounting.
+
+**Important:** The result does not include NAT/network transfer charges,
+EBS, S3, CloudFront, AWS WAF, request costs, or other services. Actual
+charges must be corroborated by AWS Cost Explorer/billing data from the
+correct account and allocation tags. A zero ECS desired count does not
+mean zero AWS cost, and CI synthetic fixtures are not live inventory.
+The command explicitly reports `costs_verified=false`,
+`savings_realized=false`, `stop_authorized=false` and
+`retirement_authorized=false`. Do not treat it as permission to
+delete RDS, Redis, an ALB, an ECS service or protected history.
+
 ## Remaining mandatory phases
 
 1. Approve operating model for the isolated on-demand Fargate signer.

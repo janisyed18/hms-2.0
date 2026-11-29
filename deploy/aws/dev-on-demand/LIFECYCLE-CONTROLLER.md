@@ -150,9 +150,23 @@ compares every table and row count against that manifest after restoring a
 verified archive into a new isolated PostgreSQL 16 instance. Both tools
 fail closed on malformed SQL identifiers or missing/extra/mismatching tables.
 
-This closes an important **code-level** recovery gap but still does not
-establish a consistent transaction snapshot across multiple source queries
-without the external writer fence, verify row-level hashes/business invariants,
-or authenticate who captured the manifest. A trusted, independently audited
-restore rehearsal with the actual encrypted data and verified service
-recovery remains an AWS acceptance gate.
+Source counts are now collected in a single read-only REPEATABLE READ
+PostgreSQL transaction, and the private manifest is published atomically.
+This still does not guarantee the **pg_dump and manifest share the same
+snapshot**, prove that other writers were fenced, verify row-level hashes/
+business invariants or authenticate the manifest producer. A trusted,
+independently audited restore rehearsal with actual encrypted synthetic
+data and verified service recovery remains an AWS acceptance gate.
+
+## D6: read-only existing Dev cost-driver inventory
+
+`current_dev_baseline.py` records sanitized capacity and status of the
+exact existing hms-dev ECS services, PostgreSQL RDS, ElastiCache Redis and
+API ALB, after AWS account identity verification. It neither provisions
+the replacement EC2 host nor changes existing resources.
+
+**Do not infer monthly USD costs or savings from inventory alone.**
+Cost Explorer/billing reports, tag allocation and networking/S3/CloudFront
+charges must be independently reviewed. The existing managed stack
+continues to incur costs. No AWS account session was available here,
+so unit tests use fake AWS responses and cannot certify real-world bills.
