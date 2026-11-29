@@ -57,7 +57,7 @@ class FakeAws:
                 return {"taskArns": [TASK, TASK[:-1] + "1"]}
             return {"taskArns": [TASK]}
         if op == ("ecs", "describe-tasks"):
-            if self.stopping_task and len(args) == 7 and args[-1].endswith("2"):
+            if self.stopping_task and args[-1].endswith("2"):
                 return {"tasks": [{
                     "taskArn": TASK[:-1] + "2",
                     "lastStatus": "RUNNING",

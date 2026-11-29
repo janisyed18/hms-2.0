@@ -133,6 +133,7 @@ def inventory(aws: ReadOnlyAws, expected_account: str) -> dict[str, Any]:
             not stopping_details.get("failures")
             and isinstance(found, list)
             and len(found) == len(stopping_family)
+            and all(isinstance(item, dict) for item in found)
             and {item.get("taskArn") for item in found} == set(stopping_family),
             "Stopping signer task inventory is incomplete",
         )
