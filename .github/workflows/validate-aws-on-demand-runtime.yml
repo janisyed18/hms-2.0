@@ -29,9 +29,10 @@ jobs:
           set -euo pipefail
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
-          mkdir -p "$tmp/config/tls" "$tmp/data/postgres" "$tmp/data/redis"
+          mkdir -p "$tmp/config/tls" "$tmp/config/maintenance" "$tmp/data/postgres" "$tmp/data/redis"
           : > "$tmp/config/postgres_password"
           : > "$tmp/config/redis.conf"
+          printf "blocked\\n" > "$tmp/config/maintenance/state"
           : > "$tmp/config/root-ca.cert.pem"
           : > "$tmp/config/tls/fullchain.pem"
           : > "$tmp/config/tls/privkey.pem"
@@ -73,6 +74,9 @@ jobs:
           assert s["api"]["environment"]["AUTH_DEV_ALLOW_ROLE_FALLBACK"] == "false"
           assert s["api"]["environment"]["AUTH_BROWSER_COOKIE_SECURE"] == "true"
           assert s["api"]["environment"]["OBJECT_STORAGE_BACKEND"] == "s3"
+          assert s["api"]["environment"]["ON_DEMAND_WRITE_FENCE_PATH"] == "/run/hms-maintenance/state"
+          assert any(m.get("target") == "/run/hms-maintenance" and m.get("read_only")
+                     for m in s["api"]["volumes"])
           assert s["api"]["environment"]["SECURITY_TRUSTED_PROXY_HOPS"] == "2"
           print("Runtime topology and security invariants: PASS")
           PY

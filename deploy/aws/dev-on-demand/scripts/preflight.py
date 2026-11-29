@@ -84,6 +84,7 @@ def check_values(images: dict[str, str], app: dict[str, str]) -> None:
         "CERTIFICATE_TRUST_ANCHOR_PATH": "/run/hms-pki/root-ca.cert.pem",
         "SECURITY_TRUSTED_PROXY_HOPS": "2",
         "NOTIFICATION_CHANNEL_MODE": "console",
+        "ON_DEMAND_WRITE_FENCE_PATH": "/run/hms-maintenance/state",
     }
     for key, value in fixed.items():
         require(app.get(key) == value, f"Unsafe/missing deployed setting: {key}")
@@ -137,6 +138,16 @@ def check_host(config_dir: Path, data_dir: Path, app: dict[str, str] | None = No
             not re.search(r"REPLACE|DEFAULT|CHANGEME", redis, re.I),
             "Redis password missing or placeholder")
     if app is not None:
+        maintenance_dir = config_dir / "maintenance"
+        marker = maintenance_dir / "state"
+        require(maintenance_dir.is_dir() and not maintenance_dir.is_symlink() and
+                stat.S_IMODE(maintenance_dir.stat().st_mode) & 0o022 == 0,
+                "Maintenance marker directory is absent or writable by other users")
+        require(marker.is_file() and not marker.is_symlink() and
+                stat.S_IMODE(marker.stat().st_mode) & 0o022 == 0,
+                "Maintenance marker is absent, symlinked or writable by other users")
+        require(marker.read_bytes() in (b"open\\n", b"blocked\\n"),
+                "Maintenance marker has an invalid state")
         from urllib.parse import unquote
         db_password = unquote(urlsplit(app["DATABASE_URL"]).password or "")
         redis_password = unquote(urlsplit(app["REDIS_URL"]).password or "")

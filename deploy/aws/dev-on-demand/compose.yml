@@ -63,10 +63,15 @@ services:
       OBJECT_STORAGE_BACKEND: s3
       CERTIFICATE_TRUST_ANCHOR_PATH: /run/hms-pki/root-ca.cert.pem
       SECURITY_TRUSTED_PROXY_HOPS: "2"
+      ON_DEMAND_WRITE_FENCE_PATH: /run/hms-maintenance/state
     volumes:
       - type: bind
         source: ${HMS_CONFIG_DIR:?private config directory required}/root-ca.cert.pem
         target: /run/hms-pki/root-ca.cert.pem
+        read_only: true
+      - type: bind
+        source: ${HMS_CONFIG_DIR:?private config directory required}/maintenance
+        target: /run/hms-maintenance
         read_only: true
     tmpfs: ["/tmp:rw,noexec,nosuid,size=134217728"]
     healthcheck:

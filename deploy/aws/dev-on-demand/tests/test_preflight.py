@@ -40,6 +40,7 @@ def valid_app() -> dict[str, str]:
         "CERTIFICATE_TRUST_ANCHOR_PATH": "/run/hms-pki/root-ca.cert.pem",
         "SECURITY_TRUSTED_PROXY_HOPS": "2",
         "NOTIFICATION_CHANNEL_MODE": "console",
+        "ON_DEMAND_WRITE_FENCE_PATH": "/run/hms-maintenance/state",
     })
     for key in preflight.PRIVATE_KEYS:
         app[key] = "CI_SYNTHETIC_FAKE_SECRET_" + "x" * 50
@@ -122,6 +123,8 @@ class PreflightTests(unittest.TestCase):
             config.mkdir()
             data.mkdir()
             (config / "tls").mkdir()
+            (config / "maintenance").mkdir()
+            (config / "maintenance" / "state").write_bytes(b"blocked\n")
             for filename, payload in (
                 ("app.env", "ENVIRONMENT=dev\n"),
                 ("images.env", "HMS_CONFIG_DIR=somewhere\n"),

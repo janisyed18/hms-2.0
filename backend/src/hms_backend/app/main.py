@@ -25,6 +25,7 @@ from hms_backend.app.core.http_security import (
     RequestBodyLimitMiddleware,
     SecurityHeadersMiddleware,
 )
+from hms_backend.app.core.on_demand_write_fence import OnDemandWriteFenceMiddleware
 from hms_backend.app.core.observability import (
     RequestContextMiddleware,
     configure_logging,
@@ -39,6 +40,11 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     settings.validate_browser_auth()
     settings.validate_http_security()
     settings.validate_notification_security()
+    if settings.on_demand_write_fence_path and (
+        settings.environment != "dev"
+        or settings.on_demand_write_fence_path != "/run/hms-maintenance/state"
+    ):
+        raise RuntimeError("On-demand write fencing is restricted to reviewed Dev runtime")
     yield
     # Release the Redis connection pool on shutdown.
     await close_redis()
@@ -63,6 +69,7 @@ def create_app() -> FastAPI:
     )
     # Register innermost first so security headers are present even on rejects.
     app.add_middleware(ApiRateLimitMiddleware)
+    app.add_middleware(OnDemandWriteFenceMiddleware)
     app.add_middleware(EdgeOriginMiddleware)
     app.add_middleware(RequestBodyLimitMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
