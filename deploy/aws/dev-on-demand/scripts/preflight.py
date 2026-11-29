@@ -146,7 +146,7 @@ def check_host(config_dir: Path, data_dir: Path, app: dict[str, str] | None = No
         require(marker.is_file() and not marker.is_symlink() and
                 stat.S_IMODE(marker.stat().st_mode) & 0o022 == 0,
                 "Maintenance marker is absent, symlinked or writable by other users")
-        require(marker.read_bytes() in (b"open\\n", b"blocked\\n"),
+        require(marker.read_bytes() in (b"open\n", b"blocked\n"),
                 "Maintenance marker has an invalid state")
         from urllib.parse import unquote
         db_password = unquote(urlsplit(app["DATABASE_URL"]).password or "")
