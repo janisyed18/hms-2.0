@@ -233,6 +233,43 @@ backup and independently verified restoration. The existing
 `shutdown_admission.py` cannot authenticate supplied JSON.
 See `LIFECYCLE-CONTROLLER.md` for the next implementation boundary.
 
+## Pre-drain HMS workload probe (observational, not stop authorization)
+
+The backend image now includes
+`hms_backend.app.tooling.on_demand_workload_probe`.
+Execute it in a disposable API-image container **while the normal Celery
+worker is running**, after host preflight and with the synthetic Dev database
+and Redis available. Do not run against the existing ECS/RDS system.
+
+```sh
+docker compose --env-file /etc/hms-on-demand/images.env \
+  -f deploy/aws/dev-on-demand/compose.yml \
+  --profile background run --rm --no-deps -T \
+  --entrypoint python api \
+  -m hms_backend.app.tooling.on_demand_workload_probe
+```
+
+It checks four actual HMS persisted sources: unprocessed
+`notification_outbox` events, notifications in PENDING/SENDING,
+password-reset deliveries in PENDING/SENDING, and certificate batch jobs in
+PENDING/RUNNING. It also observes the local Redis transport's default Celery
+queue/priority lists and unacked hash/index, and asks exactly one responsive
+Celery worker for its active, reserved, scheduled and consumed queues.
+
+Exit 0 means these **known** sources returned zero; exit 2 means they
+reported pending work; exit 1 means the observation is incomplete/unknown.
+Output reports only aggregate counts, not customer data or credentials.
+Celery inspection uses transient broker control broadcasts, so this probe
+is observational rather than entirely network-read-only.
+
+**Not proved:** global write fencing, incoming API requests, other producers,
+future scheduled work, out-of-band queues, DB migrations, separate Fargate
+signer RPC activity, independently authenticated host status, final backup
+or restore. The output always says `sufficient_to_stop_ec2=false`.
+Run a separate post-drain measurement and verify every independent source
+before considering any future stop role. This command is currently
+unexercised against live AWS; tests use SQLite and fake Redis/Celery.
+
 ## Remaining mandatory phases
 
 1. Approve operating model for the isolated on-demand Fargate signer.

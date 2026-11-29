@@ -56,3 +56,21 @@
 - No EC2 StopInstances, DynamoDB lock recovery action, SSM remote command,
   CloudFront cutover, data migration or deployment is performed.
 - Current managed ECS, RDS, ElastiCache and ALB remain authoritative and billable.
+
+
+## HMS application-state pre-drain measurement
+
+`backend/src/hms_backend/app/tooling/on_demand_workload_probe.py`
+is the first observational adapter for actual HMS business state. The backend
+image includes it, so an approved operator can run it in a temporary Compose
+API container while the worker is alive. It reads transactional notification
+and certificate-job counts from the DB, observes the dedicated Redis broker,
+and broadcasts Celery inspection requests. All checks fail closed if one
+worker or required table is unavailable, if queues differ from the expected
+HMS default, or if work remains pending.
+
+This is intentionally NOT a shutdown controller, and it does not emit a
+trusted `shutdown_admission.py` report. In particular, it cannot
+independently verify API inflight requests, VPC Fargate signer activity,
+global write exclusion or the full worker universe. A passing observation
+cannot populate those unverified fields or authorize EC2 StopInstances.
