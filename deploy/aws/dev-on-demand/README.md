@@ -395,8 +395,9 @@ python3 deploy/aws/dev-on-demand/scripts/pre_stop_review.py \
   --sha256 REVIEWED-64-HEX-DIGEST
 ```
 
-**All successful reports still return
-`stop_authorized=false` and `sufficient_to_stop_ec2=false`.**
+**All positive observations still return
+`stop_authorized=false` and `sufficient_to_stop_ec2=false`, and the CLI
+exits status 3 (explicit NO-GO) rather than success.**
 An online SSM Agent does not prove that the mount is formatted, application
 processes have drained, or the actual host has been attested. The task
 inventory does not block new certificate renders. The S3 object checksum does

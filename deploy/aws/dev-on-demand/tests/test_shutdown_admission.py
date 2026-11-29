@@ -125,6 +125,24 @@ class ShutdownAdmissionTests(unittest.TestCase):
         self.assertFalse(hasattr(gate, "stop_instance"))
         self.assertFalse(hasattr(gate, "aws_stop_instance"))
 
+    def test_even_consistent_json_cannot_exit_success(self):
+        import json
+        import tempfile
+        from unittest import mock
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as temp:
+            file = Path(temp) / "evidence.json"
+            file.write_text(json.dumps(valid_report()))
+            with mock.patch.object(gate.sys, "argv", [
+                "shutdown_admission.py",
+                "--evidence", str(file),
+                "--instance-id", INSTANCE,
+                "--expected-account", ACCOUNT,
+            ]), mock.patch.object(gate.dt, "datetime", wraps=dt.datetime) as clock:
+                clock.now.return_value = NOW
+                self.assertEqual(gate.main(), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

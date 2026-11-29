@@ -127,7 +127,8 @@ def main() -> int:
         print("BLOCKED: incomplete or invalid shutdown evidence", file=sys.stderr)
         return 1
     print("Evidence contract consistent only; NOT AWS stop authorization.")
-    return 0
+    # Never grant a success status to an untrusted evidence file.
+    return 3
 
 
 if __name__ == "__main__":

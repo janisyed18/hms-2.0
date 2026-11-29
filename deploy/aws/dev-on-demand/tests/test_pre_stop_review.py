@@ -85,3 +85,21 @@ class ReviewTests(unittest.TestCase):
     def test_no_stop_or_ssm_command_defined(self):
         self.assertFalse(hasattr(review, "stop_instance"))
         self.assertFalse(hasattr(review, "send_ssm_command"))
+
+    def test_cli_evidence_positive_still_exits_no_go(self):
+        from unittest import mock
+
+        with mock.patch.object(review, "review", return_value={
+            "stop_authorized": False, "sufficient_to_stop_ec2": False,
+        }), mock.patch.object(review.lifecycle_lock, "AwsCli"), \
+             mock.patch.object(review.verify_s3_backup, "AwsReadOnly"), \
+             mock.patch.object(review.sys, "argv", [
+                "pre_stop_review.py",
+                "--expected-account", ARGS["account"],
+                "--instance-id", ARGS["instance_id"],
+                "--lock-owner", ARGS["lock_owner"],
+                "--bucket", ARGS["bucket"], "--key", ARGS["key"],
+                "--version-id", ARGS["version"],
+                "--sha256", ARGS["sha256"],
+             ]):
+            self.assertEqual(review.main(), 3)

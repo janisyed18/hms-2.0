@@ -110,8 +110,9 @@ def main() -> int:
               file=sys.stderr)
         return 1
     print(json.dumps(report, sort_keys=True))
-    # A successful read-only review exit status is NOT authority to stop.
-    return 0
+    # A positive read-only observation is still NO-GO for EC2 stop.
+    # Deliberately nonzero so CI/shell users cannot treat it as authority.
+    return 3
 
 
 if __name__ == "__main__":
