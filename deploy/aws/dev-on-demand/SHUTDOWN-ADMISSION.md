@@ -1,0 +1,35 @@
+# On-demand Dev shutdown evidence contract
+
+Status: Validation-only. No new StopInstances IAM permission or shutdown
+workflow is granted by this change.
+
+## Required ordering
+
+1. Trusted controller acquires an exclusive distributed lifecycle lock. GitHub
+   concurrency alone is not a cross-actor lock.
+2. Block incoming writes; stop Celery Beat; drain Celery active, reserved and
+   scheduled jobs; check all Redis queues, notification outbox, migrations,
+   certificate-signing requests and API in-flight requests.
+3. Stop API and worker, then verify no new work appeared after the drain.
+4. Flush Redis AOF, and take consistent PostgreSQL custom-format backup.
+5. Validate archive with pg_restore list, upload under a reviewed S3 prefix
+   to a versioned and encrypted bucket in the verified account, and read back
+   the exact object version to verify its SHA256.
+6. Independently restore a real PostgreSQL backup in a disposable environment.
+   A successful pg_restore list is not a restoration test.
+7. Immediately before any stop, use trustworthy AWS/SSM queries to authenticate
+   current state, backup metadata, drained work and lock ownership.
+8. Only then may a separately reviewed least-privilege IAM role stop the
+   exact eligible Dev EC2 instance and verify EC2 state and preserved EBS.
+
+## This PR
+
+The Python evidence validator rejects stale/missing data, outstanding tasks,
+unversioned or unverifiable backups, inconsistent checksums, and stale restore
+drills. It is pure and read-only. An arbitrary JSON input can be fabricated,
+so a positive result does not authorize stopping EC2. A trusted live collector,
+off-host backup uploader, actual restore rehearsal, cross-actor lock and stop
+role/workflow are still required and deliberately absent.
+
+The existing signing engine continues running independently on Fargate and
+requires a separate lifecycle review. The current Dev stack remains unchanged.
