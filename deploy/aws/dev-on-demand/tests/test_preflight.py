@@ -3,6 +3,7 @@ import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("hms_ondemand_preflight", HERE / "scripts" / "preflight.py")
@@ -19,8 +20,8 @@ def valid_app() -> dict[str, str]:
     staff = "https://staff.test.example.org"
     inspector = "https://inspector.test.example.org"
     app = {
-        "DATABASE_URL": "postgresql+asyncpg://hms:strong-password@postgres:5432/hms",
-        "REDIS_URL": "redis://:strong-password@redis:6379/0",
+        "DATABASE_URL": "postgresql+asyncpg://hms:pppppppppppppppppppppppppppppppp@postgres:5432/hms",
+        "REDIS_URL": "redis://:rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr@redis:6379/0",
         "CERTIFICATE_SERVICE_ADDRESS": "certificate-engine.internal:50051",
         "OBJECT_STORAGE_S3_BUCKET": "synthetic-media",
         "HISTORY_OBJECT_STORAGE_S3_BUCKET": "synthetic-history",
@@ -111,6 +112,44 @@ class PreflightTests(unittest.TestCase):
             data = Path(tmp) / "data"
             config.mkdir()
             data.mkdir()
+            with self.assertRaises(preflight.PreflightError):
+                preflight.check_host(config, data)
+
+    def test_private_credentials_match_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "config"
+            data = Path(tmp) / "data"
+            config.mkdir()
+            data.mkdir()
+            (config / "tls").mkdir()
+            for filename, payload in (
+                ("app.env", "ENVIRONMENT=dev\n"),
+                ("images.env", "HMS_CONFIG_DIR=somewhere\n"),
+                ("postgres_password", "p" * 32 + "\n"),
+                ("redis.conf", "requirepass " + "r" * 32 + "\n"),
+            ):
+                p = config / filename
+                p.write_text(payload)
+                p.chmod(0o600)
+            (config / "root-ca.cert.pem").write_text("TEST ONLY")
+            for n in ("fullchain.pem", "privkey.pem"):
+                (config / "tls" / n).write_text("TEST ONLY")
+            with mock.patch.object(preflight.os.path, "ismount", return_value=True):
+                preflight.check_host(config, data, valid_app())
+                bad = valid_app()
+                bad["REDIS_URL"] = "redis://:" + "w" * 32 + "@redis:6379/0"
+                with self.assertRaises(preflight.PreflightError):
+                    preflight.check_host(config, data, bad)
+
+    def test_world_readable_secret_file_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "config"
+            data = Path(tmp) / "data"
+            config.mkdir()
+            data.mkdir()
+            p = config / "app.env"
+            p.write_text("ENVIRONMENT=dev\n")
+            p.chmod(0o644)
             with self.assertRaises(preflight.PreflightError):
                 preflight.check_host(config, data)
 
