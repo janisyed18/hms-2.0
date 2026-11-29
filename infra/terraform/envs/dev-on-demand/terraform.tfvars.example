@@ -1,0 +1,11 @@
+# Not a runnable default. Replace only with reviewed real DEV values.
+# Store operational values in the approved private workspace, not in Git.
+aws_region          = "ap-southeast-2"
+aws_profile         = "hf-dev"
+expected_account_id = "000000000000"
+reviewed_ami_id     = "ami-00000000000000000"
+vpc_id              = "vpc-00000000"
+public_subnet_id    = "subnet-00000000"
+instance_type       = "t3a.large"
+root_volume_gib     = 20
+data_volume_gib     = 40
