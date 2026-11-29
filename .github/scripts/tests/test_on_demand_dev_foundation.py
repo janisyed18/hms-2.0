@@ -49,6 +49,15 @@ class OnDemandDevFoundationTests(unittest.TestCase):
         self.assertNotIn('Effect   = "Allow"\n        Action   = ["secretsmanager:GetSecretValue"]', self.main)
         self.assertIn('AmazonSSMManagedInstanceCore', self.main)
 
+    def test_isolated_certificate_engine_network_opt_in_only(self):
+        old_main = (ROOT / "infra" / "terraform" / "envs" / "dev" / "main.tf").read_text(encoding="utf-8")
+        old_vars = (ROOT / "infra" / "terraform" / "envs" / "dev" / "variables.tf").read_text(encoding="utf-8")
+        self.assertIn('variable "on_demand_origin_security_group_id"', old_vars)
+        self.assertIn('default     = ""', old_vars)
+        self.assertIn('for_each = var.on_demand_origin_security_group_id == "" ? []', old_main)
+        self.assertIn('security_groups = [ingress.value]', old_main)
+        self.assertIn('description     = "Approved on-demand Dev EC2 to dedicated signing engine"', old_main)
+
     def test_reviewed_account_region_and_ami_required(self):
         self.assertIn('data.aws_caller_identity.current.account_id == var.expected_account_id', self.main)
         self.assertIn('data.aws_subnet.dev.vpc_id == var.vpc_id', self.main)
