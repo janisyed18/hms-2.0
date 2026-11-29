@@ -45,3 +45,16 @@ This is **not** a PostgreSQL restore test and cannot attest to job drain or
 the authenticity of an arbitrary evidence.json. Even with a successful S3
 verification, the StopInstances permission and workflow must remain absent
 until the real trusted collector and recovery drill have been implemented.
+
+## Manual backup producer (operator-only)
+
+scripts/backup_writer.py is the first bounded step toward a real off-host
+backup. It performs explicit opt-in PostgreSQL pg_dump, archive-list checking,
+account-checked S3 upload, then exact-version S3 GET and SHA256 validation.
+Its result includes restored_to_isolated_db=false and
+sufficient_to_stop_ec2=false. The operation is **not** a drain controller and
+does not submit StopInstances requests or attest to a restore.
+
+A future shutdown workflow must separately authenticate the full quiescence
+barrier and recent restore drill, cross-check the independently collected
+AWS/SSM state, and hold a distributed lock until EC2 is confirmed stopped.

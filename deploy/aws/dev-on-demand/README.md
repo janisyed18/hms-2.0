@@ -121,6 +121,44 @@ PostgreSQL restore, drains Celery, or stops/starts AWS resources. A genuine,
 independently verified recovery drill, backup writer and trusted controller
 remain blocking tasks. See SHUTDOWN-ADMISSION.md.
 
+## Manual PostgreSQL backup producer (NOT a shutdown controller)
+
+The explicitly gated backup producer is available at
+scripts/backup_writer.py. It uses the *running* local PostgreSQL container and
+an approved read/write AWS CLI profile. It never stops services, executes AWS
+EC2 APIs, restores a database or modifies the existing ECS/RDS environment.
+
+Example, **only on a separately reviewed synthetic-only Dev host** with an
+already installed, validated Docker Compose runtime and an approved S3 bucket:
+
+```bash
+python3 deploy/aws/dev-on-demand/scripts/backup_writer.py \
+  --execute --confirm-synthetic-only \
+  --profile hf-dev --expected-account REVIEWED-12-DIGIT-ID \
+  --bucket REVIEWED-PRIVATE-VERSIONED-DEV-BACKUP-BUCKET
+```
+
+The host-side preflight must pass and /srv/hms-data must be an encrypted EBS
+mount. The script checks destination account, region, versioning and all S3
+public-access-block settings **before upload**, produces a custom pg_dump,
+checks it with pg_restore --list, uploads with SSE-S3 and a unique key,
+requires a returned version ID, then fetches that exact object version and
+verifies SHA-256. Temporary local archive bytes are removed on success/failure.
+Never send backup output or secrets to public CI logs/artifacts.
+
+**Restore is still unproven.** pg_restore --list is only structural checking;
+before any shutdown control is activated, independently restore a real backup
+into a disposable PostgreSQL installation of the correct engine version,
+query schema/business data, and store a protected restore-drill attestation.
+An S3 upload + GET is not proof that a backup will restore successfully.
+
+A standalone successful dump can be taken without stopping writes because
+pg_dump uses a consistent snapshot. It **cannot** serve as a shutdown backup
+unless the separately trusted controller has already blocked incoming writes,
+drained all queues/jobs and maintained an exclusive lock through the full
+operation. The new script never fabricates that evidence.
+
+
 ## Remaining mandatory phases
 
 1. Approve operating model for the isolated on-demand Fargate signer.
