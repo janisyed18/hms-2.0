@@ -45,7 +45,7 @@ class SourceManifestTests(unittest.TestCase):
     def test_query_uses_one_read_only_repeatable_read_snapshot(self):
         script = source.SNAPSHOT_SQL
         self.assertIn("REPEATABLE READ READ ONLY", script)
-        self.assertIn("\\gexec".replace("\\\\", "\\"), script)
+        self.assertIn(r"\gexec", script)
         self.assertIn("COMMIT;", script)
         self.assertIn("information_schema.tables", script)
 
@@ -54,6 +54,36 @@ class SourceManifestTests(unittest.TestCase):
             raise source.ManifestError("Postgres offline")
         with self.assertRaises(source.ManifestError):
             source.count_public_tables(missing)
+
+    def test_single_psql_session_receives_full_read_only_script(self):
+        from unittest import mock
+
+        obj = source.ComposeSource(Path("/tmp/reviewed-images.env"))
+        with mock.patch.object(source.subprocess, "run") as execute:
+            execute.return_value.stdout = "assets|2\ninspections|5\n"
+            self.assertEqual(source.count_public_tables(obj.query), {
+                "assets": 2, "inspections": 5,
+            })
+        execute.assert_called_once()
+        command = execute.call_args.args[0]
+        self.assertIn("-f", command)
+        self.assertEqual(command[-1], "-")
+        self.assertNotIn("-c", command)
+        self.assertEqual(execute.call_args.kwargs["input"],
+                         source.SNAPSHOT_SQL)
+
+    def test_failed_file_write_never_publishes_a_partial_manifest(self):
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Path(tmp) / "counts.json"
+            with mock.patch.object(source.os, "write",
+                                   side_effect=OSError("synthetic I/O failure")):
+                with self.assertRaises(OSError):
+                    source.record({"schema": 1, "tables": {"assets": 1}},
+                                  destination)
+            self.assertFalse(destination.exists())
+            self.assertEqual(list(Path(tmp).iterdir()), [])
 
     def test_private_record_is_atomic_exclusive(self):
         with tempfile.TemporaryDirectory() as tmp:

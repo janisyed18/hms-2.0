@@ -15,6 +15,7 @@ import re
 import stat
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 from typing import Any, Callable
 
@@ -90,16 +91,39 @@ def record(manifest: dict[str, Any], destination: Path) -> None:
             "Absolute private manifest path required")
     payload = json.dumps(manifest, separators=(",", ":"), sort_keys=True).encode()
     require(len(payload) < 32768, "Manifest too large")
+    # Publish only a fully written and fsynced file; do not expose a partial
+    # JSON manifest to an operator or a concurrent restore rehearsal.
+    temp = destination.with_name(
+        "." + destination.name + "." + uuid.uuid4().hex + ".tmp"
+    )
     fd = -1
     try:
-        fd = os.open(destination,
-                     os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                      0o600)
-        os.write(fd, payload)
+        offset = 0
+        while offset < len(payload):
+            written = os.write(fd, payload[offset:])
+            require(written > 0, "Manifest write did not progress")
+            offset += written
         os.fsync(fd)
+        os.close(fd)
+        fd = -1
+        # An exclusive hardlink publishes the complete file without ever
+        # overwriting a previous manifest (including an existing symlink).
+        os.link(temp, destination, follow_symlinks=False)
+        os.unlink(temp)
+        parent_fd = os.open(
+            destination.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        )
+        try:
+            os.fsync(parent_fd)
+        finally:
+            os.close(parent_fd)
     finally:
         if fd >= 0:
             os.close(fd)
+        if temp.exists():
+            temp.unlink()
 
 
 def main() -> int:
