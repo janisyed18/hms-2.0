@@ -17,6 +17,9 @@ def good_description():
         "InstanceId": ID,
         "State": {"Name": "stopped"},
         "Placement": {"AvailabilityZone": "ap-southeast-2a"},
+        "InstanceType": "t3a.large",
+        "Architecture": "x86_64",
+        "RootDeviceType": "ebs",
         "MetadataOptions": {"HttpTokens": "required", "HttpPutResponseHopLimit": 1},
         "EbsOptimized": True,
         "PublicDnsName": "",
@@ -54,6 +57,23 @@ class InstanceGateTests(unittest.TestCase):
         x["Placement"]["AvailabilityZone"] = "us-east-1a"
         with self.assertRaises(gate.GateError):
             gate.validate(x, ID)
+
+    def test_unreviewed_size_refused(self):
+        x = good_description()
+        x["InstanceType"] = "m7i.48xlarge"
+        with self.assertRaises(gate.GateError):
+            gate.validate(x, ID)
+
+    def test_non_ebs_root_refused(self):
+        x = good_description()
+        x["RootDeviceType"] = "instance-store"
+        with self.assertRaises(gate.GateError):
+            gate.validate(x, ID)
+
+    def test_retained_eip_public_dns_is_not_false_positive(self):
+        x = good_description()
+        x["PublicDnsName"] = "ec2.example.invalid"
+        gate.validate(x, ID)
 
     def test_weak_metadata_refused(self):
         x = good_description()
