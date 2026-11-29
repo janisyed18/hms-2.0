@@ -52,6 +52,22 @@ AWS requires cost allocation tags to be activated in Billing before
 reports can reliably use them. Activating tags is an **AWS mutation**
 requiring a separate approval; old costs may remain unallocated.
 
+### ECS Fargate allocation coverage check
+
+The existing Dev Terraform `aws_ecs_service` blocks do not explicitly set
+`propagate_tags`. AWS defaults ECS task tag propagation to NONE; merely
+tagging the service via Terraform provider default tags does not guarantee
+new or existing Fargate task costs appear under `Project` in Cost Explorer.
+The updated `current_dev_baseline.py` records the *live service's*
+`propagateTags` value as an observation, but never claims historical
+task-level tag coverage was verified. If NONE or missing, reconcile task
+usage through the Cost and Usage Report and independent resource evidence.
+Changing task tag propagation is a **separate AWS service configuration
+change** and must not happen during this read-only audit.
+
+See AWS ECS tagging documentation:
+https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ecs-using-tags.html
+
 ## B. Four utilization scenarios, with no invented rates
 
 Create a *private* local JSON file with current, independently reviewed

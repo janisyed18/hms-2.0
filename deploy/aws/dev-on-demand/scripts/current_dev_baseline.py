@@ -85,7 +85,7 @@ def baseline(aws: Aws, expected_account: str, *,
     )
     require(not svc_result.get("failures"), "ECS service inventory failed")
     svc_data = unique(svc_result, "services", len(SERVICES))
-    services: dict[str, dict[str, int]] = {}
+    services: dict[str, dict[str, Any]] = {}
     for service in svc_data:
         name = service.get("serviceName")
         require(isinstance(name, str) and name in SERVICES
@@ -95,10 +95,17 @@ def baseline(aws: Aws, expected_account: str, *,
                 and service.get("status") == "ACTIVE"
                 and service.get("launchType") == "FARGATE",
                 "Unreviewed ECS service identity or launch type")
+        propagation = service.get("propagateTags")
+        require(propagation in (None, "NONE", "SERVICE", "TASK_DEFINITION"),
+                "Unexpected ECS task tag propagation mode")
         services[name] = {
             field: bounded(service.get(field), field)
             for field in ("desiredCount", "runningCount", "pendingCount")
         }
+        services[name]["task_tag_propagation"] = (
+            propagation if propagation is not None else "UNKNOWN"
+        )
+        services[name]["historic_task_cost_tagging_verified"] = False
     require(set(services) == set(SERVICES), "ECS service inventory incomplete")
 
     db_result = aws.call("rds", "describe-db-instances",
