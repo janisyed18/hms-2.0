@@ -17,9 +17,33 @@ from pathlib import Path
 from typing import Any
 
 MAX_PLAN_BYTES = 16 * 1024 * 1024
-ALLOWED_ACTIONS = (
-    ("no-op",), ("create",), ("read",), ("update",),
-)
+ALLOWED_ACTIONS = (("no-op",), ("create",), ("read",))
+# This is the isolated dev-on-demand Terraform root, NOT the existing dev root.
+# New resources must match the reviewed source exactly. Optional resources
+# use count=1 and therefore have the exact [0] address.
+FOUNDATION_RESOURCES = {
+    "aws_security_group.origin",
+    "aws_iam_role.instance",
+    "aws_iam_role_policy_attachment.ssm",
+    "aws_iam_role_policy.pull_images_only",
+    "aws_iam_instance_profile.instance",
+    "aws_instance.dev",
+    "aws_eip.dev",
+    "aws_eip_association.dev",
+    "aws_ebs_volume.data",
+    "aws_volume_attachment.data",
+    "aws_dynamodb_table.lifecycle_lock[0]",
+    "aws_iam_role.runtime_start[0]",
+    "aws_iam_role_policy.runtime_start[0]",
+}
+FOUNDATION_DATA = {
+    "data.aws_caller_identity.current",
+    "data.aws_subnet.dev",
+    "data.aws_ec2_managed_prefix_list.cloudfront",
+    "data.aws_ecr_repository.backend",
+    "data.aws_ecr_repository.certificate_engine",
+    "data.aws_iam_openid_connect_provider.github_actions",
+}
 PROTECTED_EXISTING = {
     ("aws_db_instance", "postgres"),
     ("aws_elasticache_cluster", "redis"),
@@ -80,6 +104,15 @@ def validate(plan: Any) -> dict[str, Any]:
                 "Destructive, replacement or unrecognized Terraform action")
         require(mode != "data" or action in (("read",), ("no-op",)),
                 "Terraform data source cannot be modified")
+        expected = ("data." if mode == "data" else "") + (
+            type_name + "." + resource_name
+        )
+        allowed = FOUNDATION_DATA if mode == "data" else FOUNDATION_RESOURCES
+        require(address in allowed and
+                (address == expected or address == expected + "[0]"),
+                "Unknown or non-foundation Terraform resource address")
+        require(mode == "data" or action in (("create",), ("no-op",)),
+                "Existing foundation resource modifications are not reviewed")
         # Existing Terraform owns RDS/Redis/Fargate/PKI/history. This script
         # must not quietly validate updates or imports as safe.
         require(not (

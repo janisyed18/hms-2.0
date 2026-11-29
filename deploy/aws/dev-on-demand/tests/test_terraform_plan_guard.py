@@ -54,6 +54,30 @@ class TerraformPlanGuardTests(unittest.TestCase):
         item["resource_changes"][0]["change"]["actions"] = ["update"]
         self.blocked(item)
 
+    def test_unreviewed_ec2_resources_or_foundation_updates_blocked(self):
+        self.blocked(plan(
+            "create", address="aws_instance.shadow",
+            type_name="aws_instance", name="shadow",
+        ))
+        self.blocked(plan(
+            "create", address="aws_instance.dev[4]",
+            type_name="aws_instance", name="dev",
+        ))
+        self.blocked(plan(
+            "update", address="aws_instance.dev",
+            type_name="aws_instance", name="dev",
+        ))
+
+    def test_optional_count_one_resources_are_allowed_as_creations_only(self):
+        created = plan(
+            "create", address="aws_dynamodb_table.lifecycle_lock[0]",
+            type_name="aws_dynamodb_table", name="lifecycle_lock",
+        )
+        result = guard.validate(created)
+        self.assertFalse(result["apply_authorized"])
+        created["resource_changes"][0]["change"]["actions"] = ["update"]
+        self.blocked(created)
+
     def test_existing_rds_update_or_delete_never_passes(self):
         for actions in (("update",), ("create",), ("delete",)):
             self.blocked(plan(
