@@ -33,3 +33,15 @@ role/workflow are still required and deliberately absent.
 
 The existing signing engine continues running independently on Fargate and
 requires a separate lifecycle review. The current Dev stack remains unchanged.
+
+## Off-host S3 verifier
+
+The verifier in scripts/verify_s3_backup.py is read-only. It requires the
+approved account, exact object version, version-enabled bucket, AWS Sydney
+location, server-side encryption, original SHA256 metadata, and a successful
+full GET of that exact S3 object version with independently computed SHA256.
+
+This is **not** a PostgreSQL restore test and cannot attest to job drain or
+the authenticity of an arbitrary evidence.json. Even with a successful S3
+verification, the StopInstances permission and workflow must remain absent
+until the real trusted collector and recovery drill have been implemented.

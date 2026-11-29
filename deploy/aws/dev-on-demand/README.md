@@ -86,6 +86,41 @@ The preflight prints only generic pass/fail and never prints secret contents.
 It checks configuration structure and filesystem safety, but does not replace
 TLS-chain verification, database restore tests or end-to-end testing.
 
+## Backup verification and shutdown evidence (review-only)
+
+The new safety gate validates an evidence contract but does not grant permission
+to stop EC2. To exercise it against candidate synthetic evidence:
+
+```bash
+python3 deploy/aws/dev-on-demand/scripts/shutdown_admission.py \
+  --evidence /secure/path/candidate-evidence.json \
+  --instance-id i-REVIEWED-ID \
+  --expected-account REVIEWED-12-DIGIT-ACCOUNT
+```
+
+**A passing JSON report does not authorize shutdown.** A trusted AWS/SSM
+collector must independently prove quiescence and prevent races with migrations,
+signing, notification relays and newly arriving API requests.
+
+A separate AWS read-only tool verifies an actual S3 object version by querying
+bucket ownership/location/versioning, HEAD metadata, encryption and fetching
+the exact version to re-hash its contents:
+
+```bash
+python3 deploy/aws/dev-on-demand/scripts/verify_s3_backup.py \
+  --profile hf-dev --expected-account REVIEWED-12-DIGIT-ACCOUNT \
+  --bucket APPROVED-PRIVATE-BACKUP-BUCKET \
+  --key hms/dev-on-demand/backups/REVIEWED-OBJECT \
+  --version-id REVIEWED-VERSION \
+  --sha256 REVIEWED-64-CHAR-HEX-DIGEST
+```
+
+This requires separately approved read-only S3 permissions and an **existing**
+backup object. Neither script creates backups, writes S3 objects, runs a
+PostgreSQL restore, drains Celery, or stops/starts AWS resources. A genuine,
+independently verified recovery drill, backup writer and trusted controller
+remain blocking tasks. See SHUTDOWN-ADMISSION.md.
+
 ## Remaining mandatory phases
 
 1. Approve operating model for the isolated on-demand Fargate signer.

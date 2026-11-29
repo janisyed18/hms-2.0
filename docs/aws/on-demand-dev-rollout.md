@@ -18,7 +18,7 @@ GitHub OIDC, reviewed Terraform plan/apply workflow and certificate trust chain.
 | A. Foundation (this PR) | Separate Terraform state; EC2/EBS/EIP; CloudFront-only 443 security group; SSM and image-pull IAM only; protective tests | `terraform fmt/validate`, CI workflow-scripts, exact infrastructure plan review |
 | B. Hardened runtime (partially implemented) | Separate AWS Compose; immutable image references; private PostgreSQL/Redis; API/worker profile; unprivileged HTTPS proxy; read-only security preflight. AMI review, volume preparation and real end-to-end start/stop remain open | stop/start persistence; no plaintext/default secrets; PKI isolation design approved |
 | C. Identity/TLS/PKI | Verified owned HTTPS origin DNS and certificate renewal; edge-secret injection; XFF tests for CloudFront → reverse proxy → API; explicit DEV signer boundary | TLS and spoofing tests, MFA/CSRF/cookies, certificate issuance/verification |
-| D. Lifecycle + release | Dedicated OIDC runtime roles; lease/reaper; safe drain and backup; ECR digest deploy; one-time Alembic migration; rollback controls | concurrency/idempotency tests, failure injection, backup restore rehearsal |
+| D. Lifecycle + release (partial) | Gated start-only OIDC role, optional manual host start, read-only inventory, safe-stop evidence validator, S3 exact-version readback verifier. Trusted drain/backup collection, restore drill, stop/lease/expiry and deploy remain outstanding | concurrency/idempotency tests, failure injection, backup restore rehearsal |
 | E. Preview/cutover | Preview CloudFront origin, synthetic DB migration, full Playwright and inspector offline sync, reversible CloudFront origin toggle | explicit operator approval, two passing start/stop cycles, same-SHA CI |
 | F. Retire managed stack | Separate reviewed destroy plan for unused ECS/RDS/ALB/Redis with all Object Lock history/PKI/S3 kept | last snapshot/restore evidence, no dual writes, recovery rehearsal, signed approval |
 
@@ -64,7 +64,7 @@ quiesce and back up DB; run Alembic exactly once; deploy by digest; verify
 auth/roles, certificate chain, inspection lifecycle and queues. No automatic
 schema downgrade on failure.
 
-**STOP:** acquire lock, reject if migration/signing/queue work is active; stop
+**STOP (NOT IMPLEMENTED):** acquire lock, reject if migration/signing/queue work is active; stop
 Beat, drain workers, back up PostgreSQL and verify checksum, flush Redis AOF,
 stop containers and database, sync EBS, stop EC2. Lease expiry must fail
 closed or extend with alert rather than interrupt work.
