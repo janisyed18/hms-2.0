@@ -28,3 +28,23 @@ RunCommand or secret-value access. It is not a deploy/safe-shutdown workflow.
 
 **Still prohibited:** AWS apply, running host, traffic cutover, signer secrets on
 EC2, unattended stop, schema migration, data-copy or resource retirement.
+
+## Actual AWS inventory and billing baseline (no writes)
+
+From an approved workstation with a read-only `hf-dev` AWS CLI session:
+
+```bash
+python3 deploy/aws/dev-on-demand/scripts/read_only_inventory.py \
+  --profile hf-dev --expected-account <reviewed-12-digit-account-id> \
+  --billing-month 2026-10
+```
+
+This script calls only STS identity, ECS DescribeServices, RDS DescribeDBInstances,
+ElastiCache DescribeCacheClusters, ELB DescribeLoadBalancers, EC2
+DescribeInstances and optionally Cost Explorer GetCostAndUsage. It refuses an
+unexpected account or incomplete inventory. Cost Explorer figures are
+**account-wide by service**, not isolated HMS spend: tag configuration and
+unrelated workloads must be reconciled before approving the cost forecast.
+
+It intentionally has no access to start/stop instances, run SSM commands or
+apply Terraform. Never put billing/host metadata into a public CI artifact.
