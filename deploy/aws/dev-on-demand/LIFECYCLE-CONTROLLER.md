@@ -140,3 +140,19 @@ JSON, or accessible SSM agent is not an independently authenticated
 host workload attestation. Do not add an EC2 StopInstances IAM policy
 or scheduled stop job before a separate SSM trust design and recovery
 rehearsal are verified with real synthetic Dev infrastructure.
+
+## D5: exact table counts during isolated recovery rehearsal
+
+The observational `source_row_counts.py` captures a post-fence snapshot
+of public table row counts from the running synthetic-only PostgreSQL
+instance into a private EBS manifest. `restore_drill.py` now optionally
+compares every table and row count against that manifest after restoring a
+verified archive into a new isolated PostgreSQL 16 instance. Both tools
+fail closed on malformed SQL identifiers or missing/extra/mismatching tables.
+
+This closes an important **code-level** recovery gap but still does not
+establish a consistent transaction snapshot across multiple source queries
+without the external writer fence, verify row-level hashes/business invariants,
+or authenticate who captured the manifest. A trusted, independently audited
+restore rehearsal with the actual encrypted data and verified service
+recovery remains an AWS acceptance gate.

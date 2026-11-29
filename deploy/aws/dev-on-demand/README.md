@@ -412,6 +412,53 @@ collect SSM host evidence itself, fence all writers, correlate each source
 under the same lock, verify a real isolated recovery drill and protect the
 stop-only identity from bypass or races.
 
+## Source-to-restore table-count verification (manual, synthetic-only)
+
+The earlier isolated `restore_drill.py` only proved that PostgreSQL could
+restore an archive and that public tables existed. It now optionally compares
+**every public base table name and exact row count** against a separate private
+source manifest. A missing manifest leaves
+`source_manifest_row_counts_match=false` rather than claiming data integrity.
+
+Capture the manifest **only after independent external write exclusion and
+queue drain** are already proven on a reviewed synthetic-only EC2 host:
+
+```sh
+python3 deploy/aws/dev-on-demand/scripts/source_row_counts.py \
+  --confirm-synthetic-only --confirm-external-writes-fenced \
+  --output /srv/hms-data/staging/source-row-counts.json
+```
+
+The script requires the host marker to contain `blocked`, validates EBS and
+configuration, and reads real per-table counts through the local PostgreSQL
+container. It writes the manifest as a new owner-only file (0600) on the
+encrypted data volume; an existing file is not overwritten.
+
+Rehearse restoration of an independently verified custom-format S3 archive
+staged on the same encrypted data volume with permissions 0600:
+
+```sh
+python3 deploy/aws/dev-on-demand/scripts/restore_drill.py \
+  --execute --confirm-synthetic-only \
+  --image 'REVIEWED-POSTGRES16-IMAGE@sha256:REVIEWED-DIGEST' \
+  --archive /srv/hms-data/staging/verified-postgres.dump \
+  --expected-counts-manifest /srv/hms-data/staging/source-row-counts.json
+```
+
+The rehearsal uses a temporary network-isolated PostgreSQL 16 instance,
+refuses unexpected table names, missing/extra tables or mismatched counts,
+and removes the test database even after a failed comparison. No row
+contents are printed, and the receipt contains only a canonical SHA-256
+fingerprint of the counts. A **matching manifest is not an authenticated
+restoration attestation**: the source may not have been fully fenced, a
+malicious source manifest can be fabricated, and matching row counts cannot
+prove each row's contents or downstream certificate correctness.
+
+Keep `authenticated_shutdown_evidence=false` and
+`sufficient_to_stop_ec2=false` until the independent live control plane
+attests source/fence integrity, verifies domain invariants, and certifies a
+separate recovery test.
+
 ## Remaining mandatory phases
 
 1. Approve operating model for the isolated on-demand Fargate signer.
