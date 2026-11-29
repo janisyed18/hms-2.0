@@ -11,6 +11,10 @@ It does NOT provision or run the signing private key on EC2.
 - API, worker and beat use the **same immutable ECR backend digest**.
   The worker and beat are opt-in with `--profile background`, NOT started by
   default. Zero instances of either means no background notification delivery.
+- Database migrations use the separate `release` profile and are **not**
+  started on ordinary `docker compose up`. A controlled release workflow
+  must verify an encrypted backup before explicitly invoking the one-shot
+  `alembic upgrade head` container. No automatic schema downgrades.
 - The signing engine remains the **existing isolated ECS/Fargate gRPC service**
   using its independently restricted signing role. Before any cutover, enable
   verified EC2-to-engine VPC networking and validate its certificate PKI.
