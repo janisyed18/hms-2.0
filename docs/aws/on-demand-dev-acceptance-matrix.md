@@ -10,6 +10,7 @@ AWS control-plane response into a trusted host shutdown attestation.
 
 | Gate | Code delivery | Live proof required / current disposition |
 | --- | --- | --- |
+| Destructive Terraform-plan protection | Offline `terraform_plan_guard.py` rejects deletes/replacements, sensitive managed updates, unknown resource actions/drift | Independently review the exact account/state, encrypted plan and apply identity. Existing RDS has `skip_final_snapshot=true`, so retiring it would require explicit snapshot and recovery safeguards. **NO-GO** |
 | Existing billable Dev baseline | `current_dev_baseline.py` with exact-account ECS/RDS/Redis/ALB inventory and fake-AWS tests | Run live read-only capture, reconcile monthly service costs (including unlisted network/S3), compare before/after. **NO-GO**; savings unverified |
 | Foundation EC2/EBS/SSM/CloudFront-only SG | Terraform prepared, separate state, default `RuntimeState=unconfigured` | Account, AMI, region, SG, encrypted volumes and IAM plan reviewed. **NO-GO** until apply is approved |
 | Exclusive lifecycle operations | Disabled-by-default encrypted DynamoDB mutex; conditional acquire/release | Enable only with reviewed Terraform plan, scoped controller IAM, lock recovery SOP. **NO-GO** |

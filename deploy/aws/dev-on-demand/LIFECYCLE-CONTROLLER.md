@@ -170,3 +170,18 @@ Cost Explorer/billing reports, tag allocation and networking/S3/CloudFront
 charges must be independently reviewed. The existing managed stack
 continues to incur costs. No AWS account session was available here,
 so unit tests use fake AWS responses and cannot certify real-world bills.
+
+## D7: offline Terraform plan deletion protection
+
+`terraform_plan_guard.py` rejects planned deletions, replacements and
+changes to the existing sensitive Dev managed resources in a reviewed
+local JSON plan. Read-only AWS data-source refreshes are permitted but do
+not make a plan trusted. Even a benign plan returns exit 3, not exit 0,
+because source authenticity, IAM, Terraform state lock and rollback
+remain unverified.
+
+**Do not destroy the old RDS** with its current
+`skip_final_snapshot = true` configuration. The correct retirement
+procedure must be separately proposed and prove an immutable final
+snapshot, full logical restore, retention and rollback; this PR has
+neither performed nor authorized those actions.

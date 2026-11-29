@@ -495,6 +495,38 @@ The command explicitly reports `costs_verified=false`,
 `retirement_authorized=false`. Do not treat it as permission to
 delete RDS, Redis, an ALB, an ECS service or protected history.
 
+## Offline Terraform plan deletion/replacement guard
+
+`scripts/terraform_plan_guard.py` inspects a local Terraform plan JSON file
+without AWS credentials and **refuses ALL resource deletes, replacements,
+state-forgets and updates to the existing HMS Dev RDS/Redis/Fargate,
+signer PKI, S3 history and CloudFront identities**. It permits an
+ordinary planned creation or read-only data lookup for review, but
+**always exits status 3 (NO-GO)** even for a non-destructive candidate.
+Unknown JSON format, drift, duplicate resources or unrecognized actions
+fail closed (exit 1). No Terraform operation is executed by this script.
+
+On a reviewed workstation, after independently generating an **unapplied**
+binary plan, use a private directory and never upload the raw plan JSON
+(which may contain secrets) to GitHub, CI artifacts or chat:
+
+```sh
+umask 077
+terraform show -json /secure/path/reviewed-unapplied.tfplan \
+  > /secure/path/reviewed-plan.json
+python3 deploy/aws/dev-on-demand/scripts/terraform_plan_guard.py \
+  --plan-json /secure/path/reviewed-plan.json
+```
+
+**Important existing Dev risk:** `infra/terraform/envs/dev/main.tf`
+currently configures `aws_db_instance.postgres` with
+`skip_final_snapshot = true`. A future retirement/destroy plan MUST
+NOT proceed using that setting. Enable reviewed retention/snapshot
+protection and verify independent encrypted restorable backups before
+a separately authorized retirement plan. A successful static scan is
+never evidence that Terraform state, AWS account, IAM and recovery
+conditions are approved.
+
 ## Remaining mandatory phases
 
 1. Approve operating model for the isolated on-demand Fargate signer.
