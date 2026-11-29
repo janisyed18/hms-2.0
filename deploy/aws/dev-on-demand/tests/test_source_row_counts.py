@@ -20,21 +20,18 @@ spec.loader.exec_module(source)
 class SourceManifestTests(unittest.TestCase):
     def test_collects_actual_table_row_counts(self):
         def sql(query):
-            if query == source.QUERY:
-                return "assets\ninspections\nnotifications"
-            return {
-                'SELECT count(*) FROM public."assets"': "24",
-                'SELECT count(*) FROM public."inspections"': "0",
-                'SELECT count(*) FROM public."notifications"': "9",
-            }[query]
+            self.assertEqual(query, source.SNAPSHOT_SQL)
+            return "assets|24\ninspections|0\nnotifications|9"
         counts = source.count_public_tables(sql)
         self.assertEqual(counts, {
             "assets": 24, "inspections": 0, "notifications": 9,
         })
 
     def test_refuses_unknown_or_dangerous_identifiers(self):
-        for raw in ("", "assets\nassets", "assets;DROP TABLE", "BadCase",
-                    "foo\nother-name", "a" * 64):
+        for raw in ("", "assets|1\nassets|2", "assets;DROP TABLE|1",
+                    "BadCase|1", "foo|1\nother-name|1", "a" * 64 + "|0",
+                    "assets|1|extra", "COMMAND", "COMMIT",
+                    "a|1\n" * 257):
             with self.assertRaises(source.ManifestError):
                 source.count_public_tables(lambda _: raw)
 
@@ -42,8 +39,21 @@ class SourceManifestTests(unittest.TestCase):
         for value in ("-1", "3.5", "not-a-number", "18446744073709551616"):
             with self.assertRaises(source.ManifestError):
                 source.count_public_tables(
-                    lambda query: "assets" if query == source.QUERY else value
+                    lambda _query: "assets|" + value
                 )
+
+    def test_query_uses_one_read_only_repeatable_read_snapshot(self):
+        script = source.SNAPSHOT_SQL
+        self.assertIn("REPEATABLE READ READ ONLY", script)
+        self.assertIn("\\gexec".replace("\\\\", "\\"), script)
+        self.assertIn("COMMIT;", script)
+        self.assertIn("information_schema.tables", script)
+
+    def test_single_query_failure_never_becomes_partial_manifest(self):
+        def missing(_script):
+            raise source.ManifestError("Postgres offline")
+        with self.assertRaises(source.ManifestError):
+            source.count_public_tables(missing)
 
     def test_private_record_is_atomic_exclusive(self):
         with tempfile.TemporaryDirectory() as tmp:

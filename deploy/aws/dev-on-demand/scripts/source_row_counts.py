@@ -22,9 +22,19 @@ import preflight
 
 COMPOSE = Path(__file__).resolve().parents[1] / "compose.yml"
 NAME = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
-QUERY = ("SELECT table_name FROM information_schema.tables "
-         "WHERE table_schema='public' AND table_type='BASE TABLE' "
-         "ORDER BY table_name")
+# psql runs ALL table counts under one MVCC snapshot. The \gexec generated
+# SELECT statements run in the SAME read-only repeatable-read transaction;
+# independent psql -c calls would not provide a consistent source manifest.
+SNAPSHOT_SQL = r"""BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SELECT format('SELECT %L, count(*)::bigint FROM %I.%I;',
+              table_name, table_schema, table_name)
+FROM information_schema.tables
+WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+ORDER BY table_name
+LIMIT 257
+\gexec
+COMMIT;
+"""
 
 
 class ManifestError(ValueError):
@@ -37,16 +47,15 @@ def require(ok: bool, error: str) -> None:
 
 
 def count_public_tables(sql: Callable[[str], str]) -> dict[str, int]:
-    names = sql(QUERY).splitlines()
-    require(0 < len(names) <= 256 and len(set(names)) == len(names),
-            "Invalid public table list")
-    require(all(bool(NAME.fullmatch(n)) for n in names),
-            "Unreviewed PostgreSQL table identifier")
+    rows = sql(SNAPSHOT_SQL).splitlines()
+    require(0 < len(rows) <= 256, "Invalid public table count")
     counts: dict[str, int] = {}
-    for name in names:
-        # SQL names are sanitized to conventional identifiers, no interpolation
-        # of untrusted row contents or administrator-supplied SQL permitted.
-        value = sql('SELECT count(*) FROM public."' + name + '"')
+    for row in rows:
+        pieces = row.split("|")
+        require(len(pieces) == 2, "Invalid snapshot row")
+        name, value = pieces
+        require(bool(NAME.fullmatch(name)) and name not in counts,
+                "Unreviewed or duplicate PostgreSQL table identifier")
         require(bool(re.fullmatch(r"[0-9]{1,20}", value)),
                 "PostgreSQL table count is malformed")
         count = int(value)
@@ -60,14 +69,15 @@ class ComposeSource:
         self.base = [
             "docker", "compose", "--env-file", str(images), "-f", str(COMPOSE),
             "exec", "-T", "postgres", "psql", "-X", "-U", "hms",
-            "-d", "hms", "-At", "-v", "ON_ERROR_STOP=1", "-c",
+            "-d", "hms", "-Atq", "-F", "|", "-v", "ON_ERROR_STOP=1",
+            "-f", "-",
         ]
 
     def query(self, sql: str) -> str:
         try:
             result = subprocess.run(
-                self.base + [sql],
-                check=True, capture_output=True, text=True, timeout=60,
+                self.base, input=sql,
+                check=True, capture_output=True, text=True, timeout=900,
             )
             return result.stdout.strip()
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired,

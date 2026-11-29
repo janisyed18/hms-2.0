@@ -459,6 +459,14 @@ Keep `authenticated_shutdown_evidence=false` and
 attests source/fence integrity, verifies domain invariants, and certifies a
 separate recovery test.
 
+## Source row-count snapshot consistency
+
+The source counts are collected through **one PostgreSQL
+read-only, repeatable-read transaction**, not independent per-table sessions.
+This ensures every reported table count uses one MVCC database snapshot;
+it does **not** prove that external writers were fenced, that dump and
+manifest were captured at the same snapshot, or that all row contents match.
+
 ## Remaining mandatory phases
 
 1. Approve operating model for the isolated on-demand Fargate signer.
