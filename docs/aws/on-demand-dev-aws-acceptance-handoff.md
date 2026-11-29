@@ -42,7 +42,7 @@ python3 deploy/aws/dev-on-demand/scripts/cost_allocation_audit.py \
 The attribution script uses the existing Terraform
 \`Project = "BAT HMS 2.0"\` tag and queries Cost Explorer by Project and AWS
 service. It displays the *tagged observed* subtotal, untagged charges,
-other-account charges and estimated-status; it **never** claims the tagged
+other-project charges and estimated-status; it **never** claims the tagged
 subtotal equals the complete HMS bill. CloudFront/global charges and
 shared VPC, NAT, S3, discounts, tax and untagged expenses require a
 separate reconciliation. If Cost Explorer doesn't expose this tag for
