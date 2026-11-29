@@ -1,0 +1,40 @@
+name: Validate AWS On-Demand Dev Foundation
+
+on:
+  pull_request:
+    paths:
+      - 'infra/terraform/envs/dev-on-demand/**'
+      - '.github/workflows/validate-aws-on-demand-dev.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'infra/terraform/envs/dev-on-demand/**'
+      - '.github/workflows/validate-aws-on-demand-dev.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  terraform-static:
+    name: Terraform format and validate (no AWS access)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: infra/terraform/envs/dev-on-demand
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: 1.15.8
+      - name: Verify formatting
+        run: terraform fmt -check -diff -recursive
+      - name: Initialize locally without a remote backend
+        run: terraform init -backend=false -input=false
+      - name: Static validation
+        run: terraform validate -no-color
+      - name: Verify CI does not apply changes
+        run: |
+          ! grep -REn '^\s*(terraform (plan|apply|destroy)|aws (ec2|ecs|rds) )' . \
+            --exclude-dir=.terraform --exclude='*.tf' || exit 1
