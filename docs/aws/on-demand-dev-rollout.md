@@ -1,6 +1,6 @@
 # HMS — on-demand AWS Dev rollout and rollback
 
-**Status:** Foundation implementation only; **no AWS deployment authorization**.
+**Status:** Phase A infrastructure + Phase B hardened runtime draft; **no AWS deployment authorization**.
 **Account/region:** Operator-verified Dev account, Sydney (`ap-southeast-2`).
 **Data:** Synthetic/test only. Never import production inspection/customer data.
 
@@ -16,7 +16,7 @@ GitHub OIDC, reviewed Terraform plan/apply workflow and certificate trust chain.
 | Stage | Changes | Fail-closed acceptance |
 |---|---|---|
 | A. Foundation (this PR) | Separate Terraform state; EC2/EBS/EIP; CloudFront-only 443 security group; SSM and image-pull IAM only; protective tests | `terraform fmt/validate`, CI workflow-scripts, exact infrastructure plan review |
-| B. Hardened runtime | Review/pin AMI and Docker packages; UUID-mounted data EBS; separate AWS Compose, no public DB/Redis/gRPC/API; resource limits; non-root container processes | stop/start persistence; no plaintext/default secrets; PKI isolation design approved |
+| B. Hardened runtime (partially implemented) | Separate AWS Compose; immutable image references; private PostgreSQL/Redis; API/worker profile; unprivileged HTTPS proxy; read-only security preflight. AMI review, volume preparation and real end-to-end start/stop remain open | stop/start persistence; no plaintext/default secrets; PKI isolation design approved |
 | C. Identity/TLS/PKI | Verified owned HTTPS origin DNS and certificate renewal; edge-secret injection; XFF tests for CloudFront → reverse proxy → API; explicit DEV signer boundary | TLS and spoofing tests, MFA/CSRF/cookies, certificate issuance/verification |
 | D. Lifecycle + release | Dedicated OIDC runtime roles; lease/reaper; safe drain and backup; ECR digest deploy; one-time Alembic migration; rollback controls | concurrency/idempotency tests, failure injection, backup restore rehearsal |
 | E. Preview/cutover | Preview CloudFront origin, synthetic DB migration, full Playwright and inspector offline sync, reversible CloudFront origin toggle | explicit operator approval, two passing start/stop cycles, same-SHA CI |
@@ -42,6 +42,16 @@ GitHub OIDC, reviewed Terraform plan/apply workflow and certificate trust chain.
    GitHub Actions using OIDC may modify its runtime in future phases.
 6. Never advertise Dev as healthy while stopped. Static sites may remain online
    but authenticated APIs must fail closed without caching private responses.
+7. The existing Dev ECS signing-engine SG now supports an **optional**, disabled-by-default
+   inbound gRPC/50051 rule from the reviewed on-demand EC2 security group.
+   Leave `on_demand_origin_security_group_id = ""` until the replacement host
+   is deployed in the correct VPC and the exact plan is reviewed. The signer
+   remains in Fargate; **the EC2 role may not read signing secret values**.
+8. EC2 application IAM and secret bootstrapping remain intentionally blocked:
+   IMDSv2 hop limit 1 prevents Docker containers from borrowing EC2 credentials;
+   never raise it or relax Secrets Manager denies as a shortcut. Approve a
+   container-scoped AWS credential and non-signing-secret delivery design first.
+
 
 ## Runtime sequence required before cutover
 
