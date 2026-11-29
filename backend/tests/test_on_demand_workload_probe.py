@@ -1,7 +1,6 @@
 """Probe genuine HMS durable work counters without AWS/Docker state changes."""
 from __future__ import annotations
 
-from collections.abc import Mapping
 from typing import Any
 
 import pytest
