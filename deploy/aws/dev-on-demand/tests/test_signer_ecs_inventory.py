@@ -24,6 +24,7 @@ class FakeAws:
         self.account = ACCOUNT
         self.desired = 1
         self.extra_task = False
+        self.stopping_task = False
         self.rollout = "COMPLETED"
         self.failed = False
         self.calls = []
@@ -50,10 +51,17 @@ class FakeAws:
             flags = dict(zip(args[2::2], args[3::2]))
             if flags.get("--desired-status") == "PENDING":
                 return {"taskArns": []}
+            if flags.get("--desired-status") == "STOPPED":
+                return {"taskArns": [TASK[:-1] + "2"] if self.stopping_task else []}
             if flags.get("--family") and self.extra_task:
                 return {"taskArns": [TASK, TASK[:-1] + "1"]}
             return {"taskArns": [TASK]}
         if op == ("ecs", "describe-tasks"):
+            if self.stopping_task and len(args) == 7 and args[-1].endswith("2"):
+                return {"tasks": [{
+                    "taskArn": TASK[:-1] + "2",
+                    "lastStatus": "RUNNING",
+                }]}
             return {"tasks": [{
                 "taskArn": TASK, "clusterArn": CLUSTER,
                 "taskDefinitionArn": DEF,
@@ -81,6 +89,7 @@ class SignerInventoryTests(unittest.TestCase):
             ("ecs", "list-tasks"),
             ("ecs", "list-tasks"),
             ("ecs", "list-tasks"),
+            ("ecs", "list-tasks"),
             ("ecs", "describe-tasks"),
         ])
 
@@ -103,6 +112,11 @@ class SignerInventoryTests(unittest.TestCase):
     def test_untracked_extra_standalone_task_blocks(self):
         fake = FakeAws()
         fake.extra_task = True
+        self.blocked(fake)
+
+    def test_transitional_stopped_desired_task_is_not_ignored(self):
+        fake = FakeAws()
+        fake.stopping_task = True
         self.blocked(fake)
 
     def test_no_ec2_stop_operation_or_secret_read(self):

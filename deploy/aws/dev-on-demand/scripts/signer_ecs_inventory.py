@@ -118,6 +118,26 @@ def inventory(aws: ReadOnlyAws, expected_account: str) -> dict[str, Any]:
                             "--desired-status", "RUNNING")
     running_family = tasks("--family", SERVICE, "--desired-status", "RUNNING")
     pending_family = tasks("--family", SERVICE, "--desired-status", "PENDING")
+    stopping_family = tasks("--family", SERVICE, "--desired-status", "STOPPED")
+    require(len(stopping_family) <= 100,
+            "Too many recently stopping/stopped signer tasks to verify")
+    if stopping_family:
+        # ECS desired-status STOPPED can include tasks still shutting down.
+        # Verify the last actual status, not merely desired status.
+        stopping_details = aws.call(
+            "ecs", "describe-tasks", "--cluster", CLUSTER,
+            "--tasks", *stopping_family,
+        )
+        found = stopping_details.get("tasks")
+        require(
+            not stopping_details.get("failures")
+            and isinstance(found, list)
+            and len(found) == len(stopping_family)
+            and {item.get("taskArn") for item in found} == set(stopping_family),
+            "Stopping signer task inventory is incomplete",
+        )
+        require(all(task.get("lastStatus") == "STOPPED" for task in found),
+                "A signer task may still be shutting down")
     require(len(running_service) == 1 and
             running_service == running_family and pending_family == [],
             "Unaccounted-for, pending or duplicate signer tasks")
