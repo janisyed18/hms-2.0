@@ -68,3 +68,17 @@ pg_restore can restore the archive and that its public tables are queryable,
 but it does not prove domain-level data correctness or establish independent
 authenticated recovery evidence for StopInstances. Do not set the shutdown
 evidence's restore_drill_passed flag from an untrusted local JSON receipt.
+
+
+## HTTP fence and signer sampling limitations
+
+The new maintenance marker closes **new API writes only**. The existing
+write-fence middleware deliberately does not claim to drain in-flight HTTP
+requests, disable Celery jobs, stop the signer or block other non-HTTP
+database writers. The signer activity RPC is disabled in Fargate by default
+and becomes available only after an explicit reviewed service deployment.
+Two identical idle snapshots are not a distributed or future-work proof.
+
+For shutdown, retain the independent complete task/HTTP drain, signed
+service identity, protected backup and restore attestation requirements.
+There is still no StopInstances role or automated power-off workflow.

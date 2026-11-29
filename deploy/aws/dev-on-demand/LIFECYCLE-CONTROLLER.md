@@ -74,3 +74,27 @@ trusted `shutdown_admission.py` report. In particular, it cannot
 independently verify API inflight requests, VPC Fargate signer activity,
 global write exclusion or the full worker universe. A passing observation
 cannot populate those unverified fields or authorize EC2 StopInstances.
+
+
+## New opt-in HTTP write fence
+
+The API now has a host-controlled, fail-closed HTTP write fence configured
+only in the isolated AWS Compose. It rejects POST/PUT/PATCH/DELETE unless
+the mounted marker is explicitly `open` and readable. Existing
+deployments with the setting omitted are unaffected. The host-only CLI can
+atomically set `blocked` or reopen after separate confirmation.
+Do not equate a successful fence operation with quiescence: preexisting requests,
+background workers, GET handlers with side effects, external producers and
+direct DB connections are unaffected. Independent upstream closure/in-flight
+request counting and routing review must precede any backup/stop.
+
+## Separate Fargate signer activity samples
+
+The signer supports optional private gRPC counters and a generation token,
+disabled unless a reviewed Fargate task sets
+`HMS_CERT_ACTIVITY_PROBE_ENABLED=true`. The backend
+`on_demand_signer_probe` samples one target twice, rejects
+restart/other-replica races and incomplete data, and returns an
+observational result. It is not a stop permission and cannot prove that
+new RPCs are blocked after the sample. The controller still needs an
+authenticated AWS ECS task-inventory check and a global admission barrier.

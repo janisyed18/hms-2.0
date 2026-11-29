@@ -270,6 +270,64 @@ Run a separate post-drain measurement and verify every independent source
 before considering any future stop role. This command is currently
 unexercised against live AWS; tests use SQLite and fake Redis/Celery.
 
+## HTTP write fencing — manually controlled, Dev-only
+
+The new AWS Compose configuration mounts the host-owned
+`/etc/hms-on-demand/maintenance` directory **read-only** into the
+API at `/run/hms-maintenance`, sets
+`ON_DEMAND_WRITE_FENCE_PATH=/run/hms-maintenance/state`, and
+the backend refuses all POST/PUT/PATCH/DELETE HTTP methods unless that file
+contains exactly `open\n`. Invalid, symlinked, missing, unreadable
+or group/world-writable state fails closed to HTTP 503 (no-store).
+
+Root-owned configuration must contain
+`/etc/hms-on-demand/maintenance/state`, initially `blocked`
+with a trailing newline. Add the above setting to the private
+`/etc/hms-on-demand/app.env` too: the preflight checks for the
+exact expected path and validates the host marker before any deployment.
+
+On an **approved synthetic-only** new Dev host, after independent review:
+```sh
+sudo python3 deploy/aws/dev-on-demand/scripts/set_write_fence.py \
+  --block --execute --confirm-synthetic-dev
+# Review upstream routing, worker state and recovery before reopening:
+sudo python3 deploy/aws/dev-on-demand/scripts/set_write_fence.py \
+  --open --execute --confirm-synthetic-dev --confirm-reviewed-resume
+```
+
+This tool atomically replaces the state file and syncs the parent directory.
+It has no Docker/AWS/database side effects. An existing ECS deployment with the
+setting absent retains previous behavior. **This blocks only newly admitted
+HTTP writes**; it is NOT a global write fence across queued jobs, GET endpoints
+with side effects, direct DB/Redis access or already-running requests. Request
+draining, complete API route audit, and a trusted external ingress barrier
+remain required before shutdown.
+
+## Isolated Fargate signer activity observations (disabled by default)
+
+The dedicated certificate service now supports a private, read-only gRPC
+activity RPC **only when** `HMS_CERT_ACTIVITY_PROBE_ENABLED=true` is
+provided in a separately reviewed signer deployment. The default is false,
+so the existing ECS task exposes no new RPC and signing-key permissions remain
+unchanged. This change does NOT deploy or restart the signer.
+
+Once that opt-in is separately reviewed and a single signer target is known,
+a short-lived API-image container can query two activity snapshots:
+```sh
+docker compose --env-file /etc/hms-on-demand/images.env \
+  -f deploy/aws/dev-on-demand/compose.yml \
+  run --rm --no-deps -T --entrypoint python api \
+  -m hms_backend.app.tooling.on_demand_signer_probe
+```
+
+The sampler checks a stable process generation, consistent started/completed
+counters and no new render across observations. Exit 0 means the **sampled**
+signer was idle, 2 means it was active, and 1 means inaccessible/unknown.
+It never attests to other ECS replicas, future renders or an external
+write barrier and always reports `sufficient_to_stop_ec2=false`.
+An authenticated ECS desired/running count of exactly one and verified
+write admission barrier remain independent mandatory checks.
+
 ## Remaining mandatory phases
 
 1. Approve operating model for the isolated on-demand Fargate signer.
