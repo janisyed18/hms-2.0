@@ -25,12 +25,12 @@ from hms_backend.app.core.http_security import (
     RequestBodyLimitMiddleware,
     SecurityHeadersMiddleware,
 )
-from hms_backend.app.core.on_demand_write_fence import OnDemandWriteFenceMiddleware
 from hms_backend.app.core.observability import (
     RequestContextMiddleware,
     configure_logging,
     request_id_from_scope,
 )
+from hms_backend.app.core.on_demand_write_fence import OnDemandWriteFenceMiddleware
 from hms_backend.app.core.redis import close_redis, ping_redis
 
 
@@ -44,7 +44,9 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         settings.environment != "dev"
         or settings.on_demand_write_fence_path != "/run/hms-maintenance/state"
     ):
-        raise RuntimeError("On-demand write fencing is restricted to reviewed Dev runtime")
+        raise RuntimeError(
+            "On-demand write fencing is restricted to reviewed Dev runtime"
+        )
     yield
     # Release the Redis connection pool on shutdown.
     await close_redis()
