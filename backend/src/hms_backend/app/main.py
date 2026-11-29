@@ -30,6 +30,7 @@ from hms_backend.app.core.observability import (
     configure_logging,
     request_id_from_scope,
 )
+from hms_backend.app.core.on_demand_http_activity import OnDemandHttpActivityMiddleware
 from hms_backend.app.core.on_demand_write_fence import OnDemandWriteFenceMiddleware
 from hms_backend.app.core.redis import close_redis, ping_redis
 
@@ -77,6 +78,9 @@ def create_app() -> FastAPI:
     app.add_middleware(SecurityHeadersMiddleware)
     # Outermost: assigns the request ID and logs even requests rejected above.
     app.add_middleware(RequestContextMiddleware)
+    # Process-local counters cover the whole HTTP dispatch, including errors.
+    # The loopback-only observation route is disabled in existing deployments.
+    app.add_middleware(OnDemandHttpActivityMiddleware)
     configure_logging()
 
     @app.get("/health", tags=["health"])

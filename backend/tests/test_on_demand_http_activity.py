@@ -94,7 +94,9 @@ async def test_probe_denies_remote_peer_and_non_get(
         assert (await local.post(ENDPOINT)).status_code == 404
 
 
-def example(started: int = 4, finished: int = 4, active: int = 0) -> dict:
+def example(
+    started: int = 4, finished: int = 4, active: int = 0
+) -> dict[str, int | str]:
     return {
         "schema": 1,
         "server_generation": "a" * 32,
@@ -126,7 +128,7 @@ def test_new_get_during_sample_is_not_quiet() -> None:
     (example(), example(started=3, finished=3)),
 ])
 def test_unknown_or_malformed_activity_rejects(
-    a: dict, b: dict,
+    a: dict[str, int | str], b: dict[str, int | str],
 ) -> None:
     with pytest.raises(ApiActivityError):
         evaluate(a, b)

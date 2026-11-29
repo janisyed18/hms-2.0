@@ -11,7 +11,7 @@ import json
 import re
 import sys
 import urllib.request
-from typing import Any
+from typing import Any, cast
 
 _URL = "http://127.0.0.1:8000/_internal/on-demand/http-activity"
 _KEYS = frozenset({
@@ -47,7 +47,7 @@ def check(snapshot: Any) -> dict[str, Any]:
     require(snapshot["active_api_writes"] <= snapshot["active_api_requests"] and
             snapshot["api_writes_started"] <= snapshot["api_started"],
             "Inconsistent write accounting")
-    return snapshot
+    return cast(dict[str, Any], snapshot)
 
 
 def evaluate(first: Any, second: Any) -> dict[str, Any]:
