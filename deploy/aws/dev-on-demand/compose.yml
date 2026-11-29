@@ -83,6 +83,25 @@ services:
     mem_limit: 1536m
     stop_grace_period: 45s
 
+  # One-shot Alembic migration, never part of normal host boot.
+  # Deployment must separately verify backup, schema compatibility and SHA.
+  migrate:
+    profiles: [release]
+    image: ${HMS_BACKEND_IMAGE:?pin backend image by digest}
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    read_only: true
+    env_file:
+      - ${HMS_CONFIG_DIR:?private config directory required}/app.env
+    environment: *hardened
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=67108864"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    networks: [data, egress]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 1024m
+
   worker:
     profiles: [background]
     image: ${HMS_BACKEND_IMAGE:?pin backend image by digest}
