@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     port: int = 50051
     max_workers: int = 8
     shutdown_grace_seconds: float = 10.0
+    # Opt-in, private gRPC observability only. Existing Fargate deployments
+    # expose no extra RPC by default; key material never leaves this process.
+    activity_probe_enabled: bool = False
 
     # Signing
     signing_enabled: bool = True

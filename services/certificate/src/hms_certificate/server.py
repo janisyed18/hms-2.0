@@ -9,11 +9,13 @@ or via the console script ``hms-certificate-engine`` (see pyproject).
 
 from __future__ import annotations
 
+import json
 import logging
 import signal
 from concurrent import futures
 
 import grpc
+from google.protobuf import empty_pb2, wrappers_pb2
 from grpc_health.v1 import health, health_pb2, health_pb2_grpc
 from grpc_reflection.v1alpha import reflection
 
@@ -37,9 +39,30 @@ def build_server(settings: Settings | None = None) -> grpc.Server:
             ("grpc.max_receive_message_length", 4 * 1024 * 1024),
         ],
     )
-    pb_grpc.add_CertificateEngineServicer_to_server(
-        CertificateEngineServicer(settings), server
-    )
+    engine = CertificateEngineServicer(settings)
+    pb_grpc.add_CertificateEngineServicer_to_server(engine, server)
+
+    if settings.activity_probe_enabled:
+        # Internal, read-only RPC. Default OFF; only the independently
+        # reviewed, private signer network may enable it.
+        def _activity(
+            _request: empty_pb2.Empty, _context: grpc.ServicerContext
+        ) -> wrappers_pb2.StringValue:
+            return wrappers_pb2.StringValue(
+                value=json.dumps(engine.activity.snapshot(), sort_keys=True)
+            )
+
+        handler = grpc.unary_unary_rpc_method_handler(
+            _activity,
+            request_deserializer=empty_pb2.Empty.FromString,
+            response_serializer=wrappers_pb2.StringValue.SerializeToString,
+        )
+        server.add_generic_rpc_handlers((
+            grpc.method_handlers_generic_handler(
+                "hms.certificate.internal.v1.RenderActivity",
+                {"Get": handler},
+            ),
+        ))
 
     # Standard gRPC health + reflection so orchestrators and grpcurl work.
     health_servicer = health.HealthServicer()
