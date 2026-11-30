@@ -1,0 +1,283 @@
+name: On-Demand AWS Dev — Protected Terraform Plan and Review
+
+# Dedicated, new-state workflow. NEVER run the legacy Dev Terraform root.
+# There is no automatic trigger and NO Terraform apply action here.
+# Plan is unavailable without a separately approved protected environment,
+# dedicated scoped role, reviewed private tfvars, provider lockfile and keys.
+on:
+  workflow_dispatch:
+    inputs:
+      authorize_plan:
+        description: "Separate approval obtained for remote backend init/lock and plan; NO APPLY"
+        required: true
+        default: false
+        type: boolean
+      acknowledge_backend_lock:
+        description: "I acknowledge Terraform planning can write remote state lock records"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aws-dev-on-demand-terraform-plan-review
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-southeast-2
+  TF_IN_AUTOMATION: "true"
+  TF_VAR_aws_profile: ""
+  TERRAFORM_VERSION: 1.15.8
+
+jobs:
+  plan:
+    name: Encrypted on-demand plan (separately approved only)
+    if: ${{ github.ref == 'refs/heads/main' && inputs.authorize_plan && inputs.acknowledge_backend_lock }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    # Must be configured with independent protection and scoped OIDC trust
+    # BEFORE an operator dispatches. Creating this YAML configures nothing.
+    environment: aws-dev-on-demand-plan
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      EXPECTED_ACCOUNT: ${{ vars.AWS_DEV_ON_DEMAND_ACCOUNT_ID }}
+      PLAN_ROLE_ARN: ${{ vars.AWS_DEV_ON_DEMAND_TERRAFORM_PLAN_ROLE_ARN }}
+      OLD_TF_ROLE_ARN: ${{ vars.AWS_DEV_TERRAFORM_ROLE_ARN }}
+      OLD_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEV_GITHUB_ROLE_ARN }}
+      PLAN_AGE_RECIPIENT: ${{ vars.AWS_DEV_ON_DEMAND_PLAN_AGE_RECIPIENT }}
+      REVIEWED_TFVARS_B64: ${{ secrets.AWS_DEV_ON_DEMAND_REVIEWED_TFVARS_B64 }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.1.7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+
+      - name: Check distinct root, role, reviewed inputs and pinned provider
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "janisyed18/hms-2.0"
+          test "$GITHUB_REF" = "refs/heads/main"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$EXPECTED_ACCOUNT" = "558215002582"
+          [[ "$PLAN_ROLE_ARN" =~ ^arn:aws:iam::558215002582:role/ ]] || {
+            echo "BLOCKED: dedicated on-demand plan role is missing" >&2; exit 1;
+          }
+          test "$PLAN_ROLE_ARN" != "$OLD_TF_ROLE_ARN"
+          test "$PLAN_ROLE_ARN" != "$OLD_DEPLOY_ROLE_ARN"
+          test -n "$PLAN_AGE_RECIPIENT"
+          test -n "$REVIEWED_TFVARS_B64"
+          test -s infra/terraform/envs/dev-on-demand/.terraform.lock.hcl || {
+            echo "BLOCKED: on-demand provider lockfile is not reviewed/committed" >&2; exit 1;
+          }
+          grep -Fq 'key            = "hms/dev-on-demand/terraform.tfstate"' infra/terraform/envs/dev-on-demand/backend.tf
+          grep -Fq 'bucket         = "hms-dev-terraform-state-558215002582-ap-southeast-2"' infra/terraform/envs/dev-on-demand/backend.tf
+          grep -Fq 'dynamodb_table = "hms-dev-terraform-locks"' infra/terraform/envs/dev-on-demand/backend.tf
+
+      - name: Assume on-demand PLAN role (never legacy Dev role)
+        uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5
+        with:
+          role-to-assume: ${{ env.PLAN_ROLE_ARN }}
+          aws-region: ap-southeast-2
+          role-session-name: hms-on-demand-plan
+
+      - name: Verify exact AWS account before Terraform
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(aws sts get-caller-identity --query Account --output text)" = "$EXPECTED_ACCOUNT"
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+
+      - name: Install pinned plan encryption utility
+        run: bash .github/scripts/install-age.sh
+
+      - name: Create and encrypt exact on-demand plan (no Apply)
+        working-directory: infra/terraform/envs/dev-on-demand
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          temp_tfvars="$RUNNER_TEMP/approved-on-demand.tfvars"
+          cleanup() {
+            for item in "$temp_tfvars" tfplan plan.json plan.log gate.json; do
+              test ! -e "$item" || shred --remove --zero --iterations=1 "$item" 2>/dev/null || rm -f "$item"
+            done
+          }
+          trap cleanup EXIT
+          printf '%s' "$REVIEWED_TFVARS_B64" | base64 --decode > "$temp_tfvars"
+          test -s "$temp_tfvars"
+          before="$(sha256sum .terraform.lock.hcl | cut -d' ' -f1)"
+          terraform init -input=false -lockfile=readonly > plan.log 2>&1 || {
+            echo "BLOCKED: remote backend/provider init failed; raw details suppressed" >&2; exit 1;
+          }
+          test "$(sha256sum .terraform.lock.hcl | cut -d' ' -f1)" = "$before"
+          terraform fmt -check -no-color > plan.log 2>&1 || { echo "BLOCKED: terraform fmt" >&2; exit 1; }
+          terraform validate -no-color > plan.log 2>&1 || { echo "BLOCKED: terraform validate" >&2; exit 1; }
+          terraform plan -input=false -lock-timeout=0s -var-file="$temp_tfvars" -out=tfplan > plan.log 2>&1 || {
+            echo "BLOCKED: remote plan failed; raw details suppressed" >&2; exit 1;
+          }
+          terraform show -json tfplan > plan.json 2>/dev/null
+          # The existing guard intentionally returns 3 for a structurally clean
+          # candidate, since NO plan can grant Apply authorization.
+          set +e
+          python3 "$GITHUB_WORKSPACE/deploy/aws/dev-on-demand/scripts/terraform_plan_guard.py" --plan-json plan.json > gate.json
+          gate_code=$?
+          set -e
+          test "$gate_code" = 3 || {
+            echo "BLOCKED: structural plan guard refused on-demand plan" >&2; exit 1;
+          }
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          report=json.loads(Path("gate.json").read_text())
+          assert report["candidate_non_destructive_actions"]["create"] > 0
+          assert report["apply_authorized"] is False
+          assert report["retirement_authorized"] is False
+          PY
+          age --recipient "$PLAN_AGE_RECIPIENT" --output tfplan.age.partial tfplan
+          mv tfplan.age.partial tfplan.age
+          sha256sum tfplan.age > tfplan.age.sha256
+          python3 - <<'PY'
+          import hashlib,json,os,subprocess
+          from pathlib import Path
+          entry={
+            "schema":1,
+            "source_root":"infra/terraform/envs/dev-on-demand",
+            "commit_sha":os.environ["GITHUB_SHA"],
+            "plan_run_id":os.environ["GITHUB_RUN_ID"],
+            "account_id":os.environ["EXPECTED_ACCOUNT"],
+            "terraform_version":json.loads(subprocess.check_output(["terraform","version","-json"],text=True))["terraform_version"],
+            "lockfile_sha256":hashlib.sha256(Path(".terraform.lock.hcl").read_bytes()).hexdigest(),
+            "encrypted_plan_sha256":hashlib.sha256(Path("tfplan.age").read_bytes()).hexdigest(),
+            "apply_authorized":False,
+            "retirement_authorized":False
+          }
+          Path("plan-manifest.json").write_text(json.dumps(entry,sort_keys=True,indent=2)+"\n")
+          PY
+          echo "Encrypted, allowlisted candidate plan prepared for protected review ONLY." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload ENCRYPTED artifact only (not tfvars, JSON, plaintext or logs)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: hms-on-demand-encrypted-plan-${{ github.run_id }}
+          path: |
+            infra/terraform/envs/dev-on-demand/tfplan.age
+            infra/terraform/envs/dev-on-demand/tfplan.age.sha256
+            infra/terraform/envs/dev-on-demand/plan-manifest.json
+          if-no-files-found: error
+          retention-days: 1
+
+  review:
+    name: Review the exact encrypted plan (NO AWS credentials)
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: aws-dev-on-demand-review
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.1.7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+      - name: Verify exact source and reviewed dependency lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/main"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -s infra/terraform/envs/dev-on-demand/.terraform.lock.hcl
+      - name: Fetch plan from THIS workflow run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hms-on-demand-encrypted-plan-${{ github.run_id }}
+          path: infra/terraform/envs/dev-on-demand
+          digest-mismatch: error
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+      - name: Install pinned plan decryption utility
+        run: bash .github/scripts/install-age.sh
+      - name: Verify manifest/ciphertext; load provider schema with NO AWS backend
+        working-directory: infra/terraform/envs/dev-on-demand
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum --check --status tfplan.age.sha256
+          python3 - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          entry=json.loads(Path("plan-manifest.json").read_text())
+          actual={
+            "schema":1,
+            "source_root":"infra/terraform/envs/dev-on-demand",
+            "commit_sha":os.environ["GITHUB_SHA"],
+            "plan_run_id":os.environ["GITHUB_RUN_ID"],
+            "account_id":"558215002582",
+            "terraform_version":"1.15.8",
+            "lockfile_sha256":hashlib.sha256(Path(".terraform.lock.hcl").read_bytes()).hexdigest(),
+            "encrypted_plan_sha256":hashlib.sha256(Path("tfplan.age").read_bytes()).hexdigest(),
+            "apply_authorized":False,
+            "retirement_authorized":False
+          }
+          assert entry == actual, "BLOCKED: plan manifest differs from this exact run"
+          PY
+          terraform init -backend=false -input=false -lockfile=readonly > "$RUNNER_TEMP/on-demand-review-init.log" 2>&1 || {
+            echo "BLOCKED: offline provider init failed; raw details suppressed" >&2; exit 1;
+          }
+      - name: Decrypt and review exact allowlisted plan; publish structure only
+        working-directory: infra/terraform/envs/dev-on-demand
+        shell: bash
+        env:
+          AGE_PRIVATE_KEY: ${{ secrets.AWS_DEV_ON_DEMAND_PLAN_AGE_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key_file="$RUNNER_TEMP/on-demand-age-identity"
+          cleanup() {
+            for item in "$key_file" tfplan plan.json gate.json; do
+              test ! -e "$item" || shred --remove --zero --iterations=1 "$item" 2>/dev/null || rm -f "$item"
+            done
+          }
+          trap cleanup EXIT
+          test -n "$AGE_PRIVATE_KEY" || { echo "BLOCKED: review key unavailable" >&2; exit 1; }
+          printf '%s' "$AGE_PRIVATE_KEY" | python3 "$GITHUB_WORKSPACE/.github/scripts/decode-age-identity.py" --output "$key_file"
+          age --decrypt --identity "$key_file" --output tfplan tfplan.age
+          terraform show -json tfplan > plan.json 2>/dev/null
+          set +e
+          python3 "$GITHUB_WORKSPACE/deploy/aws/dev-on-demand/scripts/terraform_plan_guard.py" --plan-json plan.json > gate.json
+          status=$?
+          set -e
+          test "$status" = 3 || { echo "BLOCKED: plan guard" >&2; exit 1; }
+          python3 "$GITHUB_WORKSPACE/.github/scripts/summarize-terraform-plan.py" \
+            --plan-json plan.json --manifest plan-manifest.json \
+            > "$RUNNER_TEMP/on-demand-safe-report.md"
+          {
+            echo "## On-demand Dev: structural plan review only"
+            echo
+            echo "**No AWS apply action is available in this workflow.**"
+            cat "$RUNNER_TEMP/on-demand-safe-report.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  apply:
+    name: Apply exact reviewed on-demand plan — NOT IMPLEMENTED / NO-GO
+    needs: review
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Explicitly refuse AWS Apply
+        run: |
+          echo "BLOCKED: no reviewed IAM apply role, plan promotion or independent Apply authorization."
+          echo "This workflow intentionally has no Terraform apply command or AWS credentials."
+          exit 3
