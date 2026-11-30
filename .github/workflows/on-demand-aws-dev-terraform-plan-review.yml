@@ -64,8 +64,10 @@ jobs:
           test "$GITHUB_REF" = "refs/heads/main"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$EXPECTED_ACCOUNT" = "558215002582"
-          [[ "$PLAN_ROLE_ARN" =~ ^arn:aws:iam::558215002582:role/ ]] || {
-            echo "BLOCKED: dedicated on-demand plan role is missing" >&2; exit 1;
+          # Never allow arbitrary existing AdministratorAccess/deployment roles.
+          # This role does NOT yet exist; its scoped trust/policy needs approval.
+          test "$PLAN_ROLE_ARN" = "arn:aws:iam::558215002582:role/hms-dev-on-demand-terraform-plan" || {
+            echo "BLOCKED: exact reviewed on-demand plan role is not configured" >&2; exit 1;
           }
           test "$PLAN_ROLE_ARN" != "$OLD_TF_ROLE_ARN"
           test "$PLAN_ROLE_ARN" != "$OLD_DEPLOY_ROLE_ARN"
