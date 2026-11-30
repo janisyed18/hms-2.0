@@ -47,6 +47,32 @@ private, immutable **unapplied** Terraform plan. Do not change existing Dev
 resource tag propagation, create snapshots, use IAM admin for apply, or run
 remote Terraform initialization under an inspection-only mandate.
 
+## 30 Nov plan-input evidence and quota review
+
+See [`on-demand-dev-live-audit-2026-11-30.md`](on-demand-dev-live-audit-2026-11-30.md)
+for the two operator-reported subnet IDs, three **unapproved** AMI
+candidates, confirmed existing VPC and backend table, and the account
+identity used in the investigation.
+
+AWS documents the managed CloudFront origin-facing prefix list's
+**security group rule weight as 55**, independent of its 52 observed entries.
+The existing account was reported to allow 60 inbound rules per SG;
+the proposed single HTTPS ingress rule consumes 55 of these quota units,
+leaving 5. This eliminates the *documentation-level* uncertainty, but
+a final per-SG quota/rule evaluation remains a live review gate, and
+origin authentication is still necessary because other AWS CloudFront
+distributions share those source ranges.
+
+`versions.tf` now uses the same `Project = "BAT HMS 2.0"` default tag
+as the existing Dev Terraform. That prevents the proposed foundation's
+resources from being split into a different Project tag category.
+It does **not** retroactively attribute existing untagged Fargate tasks.
+
+No IAM plan role has been authorized; use a newly reviewed scoped role,
+not `AWSReservedSSO_AdministratorAccess`, for any future state inspection,
+locking or planning workflow. The exact plan must still be derived through
+a controlled and separately approved state-access process.
+
 ## A. Existing Dev cost attribution: read-only operator commands
 
 Before executing, use reviewed AWS SSO session and a role with

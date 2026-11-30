@@ -15,7 +15,9 @@ provider "aws" {
 
   default_tags {
     tags = {
-      Project     = "hms"
+      # Must match existing Dev project tag for cross-stack cost attribution.
+      # Do not diverge without a separately reviewed cost allocation strategy.
+      Project     = "BAT HMS 2.0"
       Environment = "dev-on-demand"
       ManagedBy   = "terraform"
       DataClass   = "synthetic-only"

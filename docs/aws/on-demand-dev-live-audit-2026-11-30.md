@@ -43,6 +43,43 @@ running tasks during the read-only investigation. Cost scenarios at 20, 80,
 160 and 730 operating hours require independently reviewed Sydney pricing,
 the signer, storage, IPv4, remaining legacy/shared costs and taxes.
 
+## 30 Nov plan-input candidate evidence (operator-reported, unapproved)
+
+The latest operator-supplied read-only audit identifies:
+
+| Input | Candidate / observed | Disposition |
+| --- | --- | --- |
+| Expected AWS account | `558215002582` | Operator-reported identity PASS; must be rechecked for any planning session |
+| Region | `ap-southeast-2` | Confirmed configured region |
+| VPC | `vpc-018d4f61470d39e82` | Operator-reported existing Dev VPC; validate ownership at plan time |
+| Public subnet option A | `subnet-0038af352dd291e41` in `ap-southeast-2b` | Routed to IGW, maps public IPs for launch by default; **not yet selected** |
+| Public subnet option B | `subnet-0ebfd4a2b3901fcca` in `ap-southeast-2a` | Routed to IGW, maps public IPs for launch by default; **not yet selected** |
+| Amazon Linux 2023 x86_64 candidates | `ami-00661ea457b6438b0`, `ami-07300d93018670078`, `ami-0df4a32278e014e45` | IDs only; **none approved** until ownership, architecture, ENA, boot, release, SSM and AMI lifecycle verified |
+| CloudFront managed prefix list | `pl-b8a742d1`; 52 current entries per audit | AWS **quota weight is 55**, not 52 entries; one inbound 443 list reference consumes 55 of 60 ingress quota units, leaving 5 |
+| Security-group per-direction quota | 60 reported | **Design arithmetic PASS** for one prefix-list ingress; re-check account SG counts/quota before approved plan |
+| Existing backend | S3 state bucket and DynamoDB `hms-dev-terraform-locks` active | Existence PASS by operator report, narrowly scoped role and trusted state/lock procedure not verified |
+| AWS audit identity | `AWSReservedSSO_AdministratorAccess` | Suitable evidence of audit access; **not an acceptable plan/apply authorization** |
+
+**Provider/route nuance:** The existing subnets may automatically map public
+IPs to *other* instances, but the proposed EC2 resource explicitly sets
+`associate_public_ip_address = false`. It separately provisions an Elastic
+IP and associates it with the instance; plan and post-provision validation
+must confirm effective outbound routes, SSM/ECR reachability, EIP attachment,
+and no direct SSH/API/DB ingress. Ingress from the CloudFront prefix list
+accepts **CloudFront origins generally**, not exclusively this application's
+distribution; origin authentication and direct-origin bypass protections
+must be tested before any traffic switch.
+
+AWS prefix-list quota source:
+https://docs.aws.amazon.com/vpc/latest/userguide/working-with-aws-managed-prefix-lists.html
+Its published prefix-list **weight is 55** and the default SG quota is 60,
+independent of the list's currently returned entry count. This is a
+design-level confirmation, **not** proof that the uncreated SG is already
+accepted by EC2.
+
+**Plan inputs are NOT APPROVED.** No Terraform plan, init, lock, AWS write,
+GitHub merge, EC2 provisioning or migration is authorized by this file.
+
 ## Exactly what blocks a trusted Terraform plan
 
 1. Reconfirm account `558215002582` and choose a specifically scoped
