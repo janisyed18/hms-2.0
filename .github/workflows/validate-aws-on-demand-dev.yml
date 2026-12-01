@@ -30,8 +30,26 @@ jobs:
           terraform_version: 1.15.8
       - name: Verify formatting
         run: terraform fmt -check -diff -recursive
-      - name: Initialize locally without a remote backend
-        run: terraform init -backend=false -input=false
+      - name: Require dedicated, reviewed AWS provider lockfile
+        run: |
+          set -euo pipefail
+          test -s .terraform.lock.hcl
+          python3 - <<'PY'
+          from pathlib import Path
+          lock = Path(".terraform.lock.hcl").read_text(encoding="utf-8")
+          providers = [line for line in lock.splitlines() if line.startswith('provider "')]
+          assert providers == ['provider "registry.terraform.io/hashicorp/aws" {'], "Unexpected provider selection"
+          assert 'version     = "6.53.0"' in lock, "Provider version not reviewed"
+          assert 'constraints = "~> 6.0"' in lock, "Provider constraint mismatch"
+          assert "zh:" in lock and "h1:" in lock, "Missing provider checksums"
+          PY
+      - name: Initialize locally without remote backend or lockfile updates
+        run: |
+          set -euo pipefail
+          before="$(sha256sum .terraform.lock.hcl | cut -d' ' -f1)"
+          terraform init -backend=false -input=false -lockfile=readonly
+          after="$(sha256sum .terraform.lock.hcl | cut -d' ' -f1)"
+          test "$before" = "$after"
       - name: Static validation
         run: terraform validate -no-color
       - name: Verify CI does not apply changes
