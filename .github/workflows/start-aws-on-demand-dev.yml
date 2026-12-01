@@ -1,0 +1,88 @@
+name: Start AWS On-Demand Dev Host (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      acknowledge_cost:
+        description: "I understand this starts billable AWS compute; no app readiness is claimed"
+        required: true
+        default: false
+        type: boolean
+      confirm_start:
+        description: "Explicitly power on the approved synthetic Dev EC2 host"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: aws-dev-on-demand-runtime
+  cancel-in-progress: false
+
+jobs:
+  start-host:
+    # Nothing happens on ordinary pushes or if both confirmations are absent.
+    if: ${{ inputs.confirm_start && inputs.acknowledge_cost }}
+    name: Power on verified Dev host (NOT app deployment)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: aws-dev-on-demand
+    env:
+      AWS_REGION: ap-southeast-2
+      EXPECTED_ACCOUNT: ${{ vars.AWS_DEV_ON_DEMAND_ACCOUNT_ID }}
+      INSTANCE_ID: ${{ vars.AWS_DEV_ON_DEMAND_INSTANCE_ID }}
+      RUNTIME_ROLE: ${{ vars.AWS_DEV_ON_DEMAND_RUNTIME_ROLE_ARN }}
+
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+      - name: Enforce explicit main-only start and reviewed configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/main" || {
+            echo "BLOCKED: only protected main can power on AWS Dev" >&2
+            exit 1
+          }
+          test -n "$RUNTIME_ROLE" && test -n "$INSTANCE_ID" || {
+            echo "BLOCKED: Runtime role and instance must be explicitly configured" >&2
+            exit 1
+          }
+          [[ "$EXPECTED_ACCOUNT" =~ ^[0-9]{12}$ ]] || {
+            echo "BLOCKED: expected account ID is missing/invalid" >&2
+            exit 1
+          }
+
+      - name: Assume least-privilege OIDC runtime-start role
+        uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5
+        with:
+          role-to-assume: ${{ vars.AWS_DEV_ON_DEMAND_RUNTIME_ROLE_ARN }}
+          aws-region: ap-southeast-2
+
+      - name: Compare account and validate exact reviewed instance
+        shell: bash
+        run: |
+          set -euo pipefail
+          account="$(aws sts get-caller-identity --query Account --output text)"
+          test "$account" = "$EXPECTED_ACCOUNT" || {
+            echo "BLOCKED: connected AWS account does not match the approved account" >&2
+            exit 1
+          }
+          descriptor="$(mktemp)"
+          trap 'rm -f "$descriptor"' EXIT
+          aws ec2 describe-instances --region "$AWS_REGION" \
+            --instance-ids "$INSTANCE_ID" \
+            --query "Reservations[0].Instances[0]" --output json > "$descriptor"
+          python3 deploy/aws/dev-on-demand/scripts/instance_gate.py \
+            --instance-id "$INSTANCE_ID" --description "$descriptor"
+
+      - name: Power on approved instance only
+        shell: bash
+        run: |
+          set -euo pipefail
+          aws ec2 start-instances --region "$AWS_REGION" \
+            --instance-ids "$INSTANCE_ID" --output json >/dev/null
+          aws ec2 wait instance-running --region "$AWS_REGION" --instance-ids "$INSTANCE_ID"
+          echo "EC2 is running. This workflow does NOT assert HMS application health."

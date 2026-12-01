@@ -401,3 +401,16 @@ variable "notification_twilio_status_callback_url" {
   type        = string
   default     = ""
 }
+
+# Opt-in only: approved on-demand Dev EC2 -> existing isolated Fargate signer.
+# Leave empty until the new host's SG and all certificate tests have passed.
+variable "on_demand_origin_security_group_id" {
+  description = "Approved on-demand Dev EC2 security-group ID permitted to call the ECS certificate engine on gRPC/50051; empty disables."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.on_demand_origin_security_group_id == "" || can(regex("^sg-[a-f0-9]+$", var.on_demand_origin_security_group_id))
+    error_message = "Set an approved AWS security-group ID or leave empty to disable."
+  }
+}

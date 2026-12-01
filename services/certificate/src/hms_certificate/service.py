@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import threading
+import uuid
 
 import grpc
 
@@ -17,6 +19,37 @@ from hms_certificate.signing import NullSigner, PdfSigner, build_signer
 logger = logging.getLogger("hms_certificate.service")
 
 
+class RenderActivity:
+    """Thread-safe local snapshot. Not a global quiescence or fencing guarantee."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._generation = uuid.uuid4().hex
+        self._started = 0
+        self._finished = 0
+        self._active = 0
+
+    def begin(self) -> None:
+        with self._lock:
+            self._started += 1
+            self._active += 1
+
+    def finish(self) -> None:
+        with self._lock:
+            self._finished += 1
+            self._active -= 1
+
+    def snapshot(self) -> dict[str, int | str]:
+        with self._lock:
+            return {
+                "schema": 1,
+                "server_generation": self._generation,
+                "active_render_calls": self._active,
+                "render_started": self._started,
+                "render_finished": self._finished,
+            }
+
+
 class CertificateEngineServicer(pb_grpc.CertificateEngineServicer):
     def __init__(
         self,
@@ -26,8 +59,20 @@ class CertificateEngineServicer(pb_grpc.CertificateEngineServicer):
         self._settings = settings or default_settings
         # The signer is expensive to construct (loads key material); build once.
         self._signer = signer if signer is not None else build_signer(self._settings)
+        self.activity = RenderActivity()
 
     def Render(  # noqa: N802 - gRPC method name
+        self,
+        request: pb.RenderRequest,
+        context: grpc.ServicerContext,
+    ) -> pb.RenderResponse:
+        self.activity.begin()
+        try:
+            return self._render(request, context)
+        finally:
+            self.activity.finish()
+
+    def _render(
         self,
         request: pb.RenderRequest,
         context: grpc.ServicerContext,

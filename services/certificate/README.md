@@ -95,3 +95,22 @@ uv run mypy src
 - Consider adding a trusted timestamp authority (PAdES-T) for long-term validity.
 - Signing key material and generated certificates are git-ignored and must never
   be committed.
+
+
+## Optional read-only Dev render activity RPC
+
+The certificate service has an opt-in read-only gRPC endpoint,
+`/hms.certificate.internal.v1.RenderActivity/Get`, using
+`google.protobuf.Empty` request and
+`google.protobuf.StringValue` response containing a JSON
+snapshot of `schema`, `server_generation`,
+`active_render_calls`, `render_started` and
+`render_finished`. Enable only on the reviewed private,
+single-instance **synthetic Dev** Fargate signer via
+`HMS_CERT_ACTIVITY_PROBE_ENABLED=true`. It is disabled by
+default; it does not expose signing keys or alter Render behavior.
+
+The snapshot is process-local and cannot prove global quiescence or prevent
+a new Render call after sampling. Do not use it alone to authorize stopping,
+scaling or deleting infrastructure. TLS/authenticated transport, strict
+SG rules and independent ECS task counting remain rollout requirements.

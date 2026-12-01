@@ -1,0 +1,196 @@
+# AWS synthetic-data Dev ONLY. Never use root docker-compose.yml on an AWS host.
+# All image values must be immutable @sha256 references. No default credentials.
+name: hms-on-demand
+
+services:
+  postgres:
+    image: ${HMS_POSTGRES_IMAGE:?pin PostgreSQL by digest}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: hms
+      POSTGRES_DB: hms
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    volumes:
+      - type: bind
+        source: ${HMS_DATA_ROOT:?encrypted EBS mount required}/postgres
+        target: /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hms -d hms"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks: [data]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1536m
+
+  redis:
+    image: ${HMS_REDIS_IMAGE:?pin Redis by digest}
+    restart: unless-stopped
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    volumes:
+      - type: bind
+        source: ${HMS_CONFIG_DIR:?private config directory required}/redis.conf
+        target: /usr/local/etc/redis/redis.conf
+        read_only: true
+      - type: bind
+        source: ${HMS_DATA_ROOT:?encrypted EBS mount required}/redis
+        target: /data
+    # An unauthenticated PING must be refused, proving requirepass is active.
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping 2>&1 | grep -q NOAUTH"]
+      interval: 10s
+      timeout: 3s
+      retries: 8
+    networks: [data]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+
+  api:
+    image: ${HMS_BACKEND_IMAGE:?pin backend image by digest}
+    restart: unless-stopped
+    init: true
+    read_only: true
+    env_file:
+      - ${HMS_CONFIG_DIR:?private config directory required}/app.env
+    environment: &hardened
+      ENVIRONMENT: dev
+      AUTH_MODE: bearer
+      AUTH_DEV_HEADERS_ENABLED: "false"
+      AUTH_DEV_ALLOW_ROLE_FALLBACK: "false"
+      AUTH_BROWSER_COOKIE_SECURE: "true"
+      OBJECT_STORAGE_BACKEND: s3
+      CERTIFICATE_TRUST_ANCHOR_PATH: /run/hms-pki/root-ca.cert.pem
+      SECURITY_TRUSTED_PROXY_HOPS: "2"
+      ON_DEMAND_WRITE_FENCE_PATH: /run/hms-maintenance/state
+    volumes:
+      - type: bind
+        source: ${HMS_CONFIG_DIR:?private config directory required}/root-ca.cert.pem
+        target: /run/hms-pki/root-ca.cert.pem
+        read_only: true
+      - type: bind
+        source: ${HMS_CONFIG_DIR:?private config directory required}/maintenance
+        target: /run/hms-maintenance
+        read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=134217728"]
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8000/health/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    networks: [edge, data, egress]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 1536m
+    stop_grace_period: 45s
+
+  # One-shot Alembic migration, never part of normal host boot.
+  # Deployment must separately verify backup, schema compatibility and SHA.
+  migrate:
+    profiles: [release]
+    image: ${HMS_BACKEND_IMAGE:?pin backend image by digest}
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    read_only: true
+    env_file:
+      - ${HMS_CONFIG_DIR:?private config directory required}/app.env
+    environment: *hardened
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=67108864"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    networks: [data, egress]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 1024m
+
+  worker:
+    profiles: [background]
+    image: ${HMS_BACKEND_IMAGE:?pin backend image by digest}
+    restart: unless-stopped
+    init: true
+    command: ["celery", "-A", "hms_backend.app.core.celery_app:celery_app", "worker", "--loglevel=info"]
+    read_only: true
+    env_file:
+      - ${HMS_CONFIG_DIR:?private config directory required}/app.env
+    environment: *hardened
+    volumes:
+      - type: bind
+        source: ${HMS_CONFIG_DIR:?private config directory required}/root-ca.cert.pem
+        target: /run/hms-pki/root-ca.cert.pem
+        read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=134217728"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    networks: [data, egress]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 1536m
+    stop_grace_period: 120s
+
+  beat:
+    profiles: [background]
+    image: ${HMS_BACKEND_IMAGE:?pin backend image by digest}
+    restart: unless-stopped
+    init: true
+    command: ["celery", "-A", "hms_backend.app.core.celery_app:celery_app", "beat", "--loglevel=info"]
+    read_only: true
+    env_file:
+      - ${HMS_CONFIG_DIR:?private config directory required}/app.env
+    environment: *hardened
+    volumes:
+      - type: bind
+        source: ${HMS_CONFIG_DIR:?private config directory required}/root-ca.cert.pem
+        target: /run/hms-pki/root-ca.cert.pem
+        read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=67108864"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    networks: [data, egress]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 384m
+
+  proxy:
+    image: ${HMS_PROXY_IMAGE:?pin unprivileged nginx by digest}
+    restart: unless-stopped
+    read_only: true
+    user: "101:101"
+    ports:
+      - "443:8443"
+    volumes:
+      - type: bind
+        source: ./proxy/nginx.conf
+        target: /etc/nginx/nginx.conf
+        read_only: true
+      - type: bind
+        source: ${HMS_CONFIG_DIR:?private config directory required}/tls
+        target: /run/hms-tls
+        read_only: true
+    tmpfs:
+      - "/tmp:rw,noexec,nosuid,size=33554432"
+      - "/var/cache/nginx:rw,noexec,nosuid,size=33554432"
+    depends_on:
+      api: {condition: service_healthy}
+    networks: [edge]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 192m
+
+secrets:
+  postgres_password:
+    file: ${HMS_CONFIG_DIR:?private config directory required}/postgres_password
+
+networks:
+  edge:
+    driver: bridge
+  data:
+    driver: bridge
+    internal: true
+  egress:
+    driver: bridge

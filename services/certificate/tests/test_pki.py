@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import stat
 from pathlib import Path
 
@@ -65,8 +66,13 @@ def test_init_writes_private_files_and_validates(tmp_path: Path) -> None:
     assert main(check) == 0
     leaf = load_certs((out / "signer.cert.pem").read_bytes())[0]
     assert "HMS DEV Certificate Signer" in leaf.subject.rfc4514_string()
-    # The engine never receives the root key: it is not in the signer secret.
-    assert "root" not in (out / "pki-signer.secret.json").read_text().lower()
+    # The engine receives precisely the signer certificate/key, never the
+    # root CA private key. PEM base64 is random and may contain "root" by chance.
+    material = json.loads((out / "pki-signer.secret.json").read_text())
+    assert set(material) == {"certificate_pem", "private_key_pem"}
+    assert material["certificate_pem"] == (out / "signer.cert.pem").read_text()
+    assert material["private_key_pem"] == (out / "signer.key.pem").read_text()
+    assert material["private_key_pem"] != (out / "root-ca.key.pem").read_text()
 
 
 def test_init_refuses_to_overwrite(tmp_path: Path) -> None:

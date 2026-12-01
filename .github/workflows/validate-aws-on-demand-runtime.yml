@@ -1,0 +1,82 @@
+name: Validate AWS On-Demand Runtime
+
+on:
+  pull_request:
+    paths:
+      - 'deploy/aws/dev-on-demand/**'
+      - '.github/workflows/validate-aws-on-demand-runtime.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'deploy/aws/dev-on-demand/**'
+      - '.github/workflows/validate-aws-on-demand-runtime.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+      - name: Validate fail-closed preflight tests
+        run: python3 -m unittest discover -s deploy/aws/dev-on-demand/tests -p 'test_*.py' -v
+      - name: Validate Docker Compose structure with synthetic, ephemeral values
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          mkdir -p "$tmp/config/tls" "$tmp/config/maintenance" "$tmp/data/postgres" "$tmp/data/redis"
+          : > "$tmp/config/postgres_password"
+          : > "$tmp/config/redis.conf"
+          printf "blocked\\n" > "$tmp/config/maintenance/state"
+          : > "$tmp/config/root-ca.cert.pem"
+          : > "$tmp/config/tls/fullchain.pem"
+          : > "$tmp/config/tls/privkey.pem"
+          cat > "$tmp/config/app.env" <<'EOF'
+          ENVIRONMENT=dev
+          AUTH_MODE=bearer
+          DATABASE_URL=postgresql+asyncpg://hms:synthetic@postgres:5432/hms
+          REDIS_URL=redis://:synthetic@redis:6379/0
+          EOF
+          digest="$(printf '%064d' 0)"
+          {
+            echo "HMS_CONFIG_DIR=$tmp/config"
+            echo "HMS_DATA_ROOT=$tmp/data"
+            echo "HMS_BACKEND_IMAGE=example.invalid/hms-backend@sha256:$digest"
+            echo "HMS_POSTGRES_IMAGE=example.invalid/postgres@sha256:$digest"
+            echo "HMS_REDIS_IMAGE=example.invalid/redis@sha256:$digest"
+            echo "HMS_PROXY_IMAGE=example.invalid/nginx@sha256:$digest"
+          } > "$tmp/images.env"
+          docker compose --env-file "$tmp/images.env" -f deploy/aws/dev-on-demand/compose.yml \
+            --profile background config --format json > "$tmp/structure.json"
+          docker compose --env-file "$tmp/images.env" -f deploy/aws/dev-on-demand/compose.yml \
+            --profile release config --format json > "$tmp/release.json"
+          python3 - "$tmp/structure.json" "$tmp/release.json" <<'PY'
+          import json, sys
+          x = json.load(open(sys.argv[1], encoding="utf-8"))
+          s = x["services"]
+          assert set(s) == {"postgres", "redis", "api", "worker", "beat", "proxy"}
+          release = json.load(open(sys.argv[2], encoding="utf-8"))["services"]
+          assert "migrate" not in s, "normal startup must not auto-run migrations"
+          assert release["migrate"]["command"] == ["alembic", "upgrade", "head"]
+          assert "worker" not in release and "beat" not in release
+          for name in ("postgres", "redis", "api", "worker", "beat"):
+              assert not s[name].get("ports"), f"{name} exposes host ports"
+          ports = s["proxy"].get("ports", [])
+          assert len(ports) == 1 and ports[0]["published"] == "443"
+          assert ports[0]["target"] == 8443
+          assert x["networks"]["data"]["internal"] is True
+          assert s["api"]["environment"]["AUTH_DEV_HEADERS_ENABLED"] == "false"
+          assert s["api"]["environment"]["AUTH_DEV_ALLOW_ROLE_FALLBACK"] == "false"
+          assert s["api"]["environment"]["AUTH_BROWSER_COOKIE_SECURE"] == "true"
+          assert s["api"]["environment"]["OBJECT_STORAGE_BACKEND"] == "s3"
+          assert s["api"]["environment"]["ON_DEMAND_WRITE_FENCE_PATH"] == "/run/hms-maintenance/state"
+          assert any(m.get("target") == "/run/hms-maintenance" and m.get("read_only")
+                     for m in s["api"]["volumes"])
+          assert s["api"]["environment"]["SECURITY_TRUSTED_PROXY_HOPS"] == "2"
+          print("Runtime topology and security invariants: PASS")
+          PY

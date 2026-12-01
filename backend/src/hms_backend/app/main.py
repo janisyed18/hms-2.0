@@ -30,6 +30,8 @@ from hms_backend.app.core.observability import (
     configure_logging,
     request_id_from_scope,
 )
+from hms_backend.app.core.on_demand_http_activity import OnDemandHttpActivityMiddleware
+from hms_backend.app.core.on_demand_write_fence import OnDemandWriteFenceMiddleware
 from hms_backend.app.core.redis import close_redis, ping_redis
 
 
@@ -39,6 +41,13 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     settings.validate_browser_auth()
     settings.validate_http_security()
     settings.validate_notification_security()
+    if settings.on_demand_write_fence_path and (
+        settings.environment != "dev"
+        or settings.on_demand_write_fence_path != "/run/hms-maintenance/state"
+    ):
+        raise RuntimeError(
+            "On-demand write fencing is restricted to reviewed Dev runtime"
+        )
     yield
     # Release the Redis connection pool on shutdown.
     await close_redis()
@@ -63,11 +72,15 @@ def create_app() -> FastAPI:
     )
     # Register innermost first so security headers are present even on rejects.
     app.add_middleware(ApiRateLimitMiddleware)
+    app.add_middleware(OnDemandWriteFenceMiddleware)
     app.add_middleware(EdgeOriginMiddleware)
     app.add_middleware(RequestBodyLimitMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
     # Outermost: assigns the request ID and logs even requests rejected above.
     app.add_middleware(RequestContextMiddleware)
+    # Process-local counters cover the whole HTTP dispatch, including errors.
+    # The loopback-only observation route is disabled in existing deployments.
+    app.add_middleware(OnDemandHttpActivityMiddleware)
     configure_logging()
 
     @app.get("/health", tags=["health"])
