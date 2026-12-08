@@ -24,6 +24,8 @@ class Permission(StrEnum):
     ASSET_WRITE = "asset:write"
     INSPECTION_BOOK = "inspection:book"
     INSPECTION_WRITE = "inspection:write"
+    INSPECTION_REVIEW = "inspection:review"
+    CERTIFICATE_ISSUE = "certificate:issue"
     CERTIFICATE_APPROVE = "certificate:approve"
     REFERENCE_ADMIN = "reference:admin"
     USER_ADMIN = "user:admin"
@@ -40,6 +42,8 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
             Permission.ASSET_READ,
             Permission.ASSET_WRITE,
             Permission.INSPECTION_BOOK,
+            Permission.INSPECTION_REVIEW,
+            Permission.CERTIFICATE_ISSUE,
             Permission.REFERENCE_ADMIN,
             Permission.USER_ADMIN,
             Permission.DEVICE_ADMIN,
@@ -64,6 +68,8 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
         {
             Permission.CUSTOMER_READ,
             Permission.ASSET_READ,
+            Permission.INSPECTION_REVIEW,
+            Permission.CERTIFICATE_ISSUE,
             Permission.CERTIFICATE_APPROVE,
         }
     ),

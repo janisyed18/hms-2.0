@@ -194,7 +194,8 @@ describe("the inspection detail follows the URL", () => {
     await waitFor(() => expect(result.current.selectedInspection?.id).toBe("insp-far"));
     expect(client.getInspection).toHaveBeenCalledTimes(1);
     expect(client.getInspection).toHaveBeenCalledWith("insp-far");
-    expect(result.current.inspections.map((item) => item.id)).toContain("insp-far");
+    // A deep link can open a record without changing the filtered register.
+    expect(result.current.inspections.map((item) => item.id)).not.toContain("insp-far");
     expect(onChange).not.toHaveBeenCalled();
   });
 

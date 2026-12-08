@@ -435,6 +435,7 @@ export function SchedulingWorkspace({
           notice={workspace.notice}
           onApprove={workspace.approveBooking}
           onApproveReschedule={workspace.approveReschedule}
+          onWithdrawReschedule={workspace.withdrawReschedule}
           onCheckInspectorAvailability={workspace.checkInspectorAvailability}
           onReassignInspector={workspace.reassignInspector}
           onCancel={workspace.cancelBooking}

@@ -42,6 +42,7 @@ export function AppointmentDrawer({
   notice,
   onApprove,
   onApproveReschedule,
+  onWithdrawReschedule,
   onCheckInspectorAvailability,
   onReassignInspector,
   onCancel,
@@ -60,6 +61,7 @@ export function AppointmentDrawer({
   notice: ActionNotice | null;
   onApprove: (bookingId: string, inspectorId: string) => Promise<boolean>;
   onApproveReschedule: (bookingId: string, changeId: string, inspectorId: string) => Promise<boolean>;
+  onWithdrawReschedule: (bookingId: string, changeId: string) => Promise<boolean>;
   onCheckInspectorAvailability: (bookingId: string, inspectorId: string) => Promise<InspectorAvailability>;
   onReassignInspector: (bookingId: string, inspectorId: string) => Promise<string | null>;
   onCancel: (bookingId: string) => Promise<boolean>;
@@ -71,6 +73,7 @@ export function AppointmentDrawer({
   const heading = useRef<HTMLHeadingElement>(null);
   const [inspectorId, setInspectorId] = useState("");
   const [confirming, setConfirming] = useState<"decline" | "cancel" | null>(null);
+  const [closingChangeId, setClosingChangeId] = useState<string | null>(null);
   const [changingInspector, setChangingInspector] = useState(false);
   const [inspectorError, setInspectorError] = useState<string | null>(null);
   const chooserRef = useRef<HTMLSelectElement>(null);
@@ -100,6 +103,7 @@ export function AppointmentDrawer({
   useEffect(() => {
     setInspectorId("");
     setConfirming(null);
+    setClosingChangeId(null);
     setChangingInspector(false);
     setInspectorError(null);
   }, [booking.id]);
@@ -117,14 +121,41 @@ export function AppointmentDrawer({
   const zone = entry.timeZone;
   const appointment = booking.appointment;
   const pendingAdmin = booking.changeRequests.filter((change) => change.status === "PENDING_ADMIN_APPROVAL");
-  const awaitingCustomer = booking.changeRequests.some((change) => change.status === "PENDING_CUSTOMER_CONFIRMATION");
+  const pendingCustomer = booking.changeRequests.filter((change) => change.status === "PENDING_CUSTOMER_CONFIRMATION");
+  const awaitingCustomer = pendingCustomer.length > 0;
   const isPending = booking.status === "PENDING_APPROVAL";
   const isConfirmed = booking.status === "APPROVED" && appointment?.status === "CONFIRMED";
   const hasOpenChange = pendingAdmin.length > 0 || awaitingCustomer;
   const noActions =
     !(isPending && canApproveBookings) &&
     !(isConfirmed && canBook && !hasOpenChange) &&
-    !(pendingAdmin.length > 0 && canApproveBookings);
+    !(hasOpenChange && canApproveBookings);
+
+  function closeChangeButton(changeId: string) {
+    return closingChangeId === changeId ? (
+      <div className="row-actions">
+        <p>The current appointment will stay as scheduled.</p>
+        <ActionButton
+          disabled={busy && busyKey !== "withdraw-reschedule"}
+          pending={busy && busyKey === "withdraw-reschedule"}
+          pendingLabel="Closing…"
+          onClick={() => void onWithdrawReschedule(booking.id, changeId).then((closed) => {
+            if (closed) setClosingChangeId(null);
+          })}
+          variant="danger"
+        >
+          Confirm close reschedule
+        </ActionButton>
+        <ActionButton disabled={busy} onClick={() => setClosingChangeId(null)} variant="ghost">
+          Keep reschedule request
+        </ActionButton>
+      </div>
+    ) : (
+      <ActionButton disabled={busy} onClick={() => setClosingChangeId(changeId)} variant="ghost">
+        Close reschedule request
+      </ActionButton>
+    );
+  }
 
   const chooser = (
     <select
@@ -323,15 +354,19 @@ export function AppointmentDrawer({
                 >
                   Approve reschedule
                 </ActionButton>
+                {closeChangeButton(change.id)}
               </div>
             ))
           : null}
 
-        {awaitingCustomer ? (
-          <p className="schedule-drawer__hint">
-            A new time has been proposed and is waiting for the customer to confirm it.
-          </p>
-        ) : null}
+        {pendingCustomer.map((change) => (
+          <div key={change.id}>
+            <p className="schedule-drawer__hint">
+              A new time has been proposed and is waiting for the customer to confirm it.
+            </p>
+            {canApproveBookings ? closeChangeButton(change.id) : null}
+          </div>
+        ))}
 
         {isConfirmed && canBook && !hasOpenChange ? (
           <div className="row-actions">

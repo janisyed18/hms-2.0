@@ -39,6 +39,7 @@ from hms_backend.app.modules.inspections.models import (
     Inspection,
     InspectionAppointment,
     InspectionAppointmentRevision,
+    InspectionAvailabilityQuote,
     InspectionBooking,
     InspectionBookingAsset,
     InspectionStatus,
@@ -4122,11 +4123,22 @@ async def test_failed_reschedule_preserves_confirmed_appointment(
         unchanged = await client.get(
             f"/api/v1/inspection-bookings/{first_booking.json()['id']}"
         )
+        withdrawn = await client.post(
+            f"/api/v1/inspection-booking-change-requests/{requested.json()['id']}"
+            "/withdraw"
+        )
+        after_withdrawal = await client.get(
+            f"/api/v1/inspection-bookings/{first_booking.json()['id']}"
+        )
 
     assert rejected.status_code == 409
     assert unchanged.status_code == 200
     assert unchanged.json()["appointment"]["revision_number"] == 1
     assert unchanged.json()["scheduled_at"] == first_approved.json()["scheduled_at"]
+    assert withdrawn.status_code == 200, withdrawn.text
+    assert withdrawn.json()["status"] == "CANCELLED"
+    assert after_withdrawal.json()["appointment"] == unchanged.json()["appointment"]
+    assert after_withdrawal.json()["scheduled_at"] == unchanged.json()["scheduled_at"]
 
 
 @pytest.mark.asyncio
@@ -4192,9 +4204,10 @@ async def test_customer_reschedule_request_creates_a_new_appointment_revision(
     assert approved.status_code == 200
 
     async with api_client(session_factory, customer) as client:
-        reschedule_quote = (
+        slots = (
             await client.get("/api/v1/inspection-availability", params=base_params)
-        ).json()["items"][0]
+        ).json()["items"]
+        reschedule_quote, competing_quote = slots[:2]
         requested = await client.post(
             f"/api/v1/inspection-bookings/{booking.json()['id']}/change-requests",
             json={
@@ -4204,6 +4217,22 @@ async def test_customer_reschedule_request_creates_a_new_appointment_revision(
         )
     assert requested.status_code == 201
     assert requested.json()["status"] == "PENDING_ADMIN_APPROVAL"
+
+    async with api_client(session_factory, customer) as client:
+        duplicate = await client.post(
+            f"/api/v1/inspection-bookings/{booking.json()['id']}/change-requests",
+            json={"availability_quote_id": competing_quote["quote_id"]},
+        )
+        assert duplicate.status_code == 409
+        assert "already pending" in duplicate.json()["detail"]
+
+    async with session_factory() as session:
+        quote = await session.get(
+            InspectionAvailabilityQuote, reschedule_quote["quote_id"]
+        )
+        assert quote is not None
+        quote.expires_at = utc_now() - timedelta(seconds=1)
+        await session.commit()
 
     async with api_client(session_factory, admin) as client:
         applied = await client.post(
@@ -4240,6 +4269,12 @@ async def test_customer_reschedule_request_creates_a_new_appointment_revision(
         )
     assert admin_request.status_code == 201
     assert admin_request.json()["status"] == "PENDING_CUSTOMER_CONFIRMATION"
+
+    async with session_factory() as session:
+        quote = await session.get(InspectionAvailabilityQuote, admin_quote["quote_id"])
+        assert quote is not None
+        quote.expires_at = utc_now() - timedelta(seconds=1)
+        await session.commit()
 
     async with api_client(session_factory, customer) as client:
         confirmed = await client.post(
@@ -4300,6 +4335,95 @@ async def _create_confirmed_booking(
     body = approved.json()
     assert isinstance(body, dict)
     return cast(dict[str, object], body)
+
+
+@pytest.mark.asyncio
+async def test_only_authorized_parties_can_withdraw_pending_reschedule(
+    session_factory: async_sessionmaker[AsyncSession],
+    seeded_session: dict[str, str],
+) -> None:
+    inspector_id = "inspector-withdraw-reschedule"
+    async with session_factory() as session:
+        session.add(User(
+            id=inspector_id,
+            oidc_subject=f"local:{inspector_id}",
+            email="withdraw.reschedule.inspector@example.test",
+            role=Role.INSPECTOR.value,
+            account_status=AccountStatus.ACTIVE.value,
+        ))
+        await session.commit()
+    customer_scope = frozenset({seeded_session["vopak_id"]})
+    customer_role = frozenset({Role.CUSTOMER_USER})
+    requester = Principal("requester", customer_role, customer_scope)
+    same_customer = Principal("colleague", customer_role, customer_scope)
+    other_customer = Principal(
+        "unrelated", customer_role, frozenset({seeded_session["orica_id"]})
+    )
+    admin = Principal("admin", frozenset({Role.HMS_ADMIN}), frozenset())
+    confirmed = await _create_confirmed_booking(
+        session_factory, seeded_session, customer=requester, admin=admin,
+        inspector_id=inspector_id, local_date="2027-10-06",
+    )
+    booking_path = f"/api/v1/inspection-bookings/{confirmed['id']}"
+    params: dict[str, str | int] = {
+        "customer_id": seeded_session["vopak_id"],
+        "location_id": seeded_session["vopak_location_id"],
+        "local_date": "2027-10-06",
+        "duration_minutes": 60,
+    }
+    async with api_client(session_factory, requester) as client:
+        quotes = (await client.get("/api/v1/inspection-availability", params=params))
+        first, second = quotes.json()["items"][:2]
+        requested = await client.post(
+            booking_path + "/change-requests",
+            json={"availability_quote_id": first["quote_id"]},
+        )
+        assert requested.status_code == 201, requested.text
+    base = "/api/v1/inspection-booking-change-requests"
+    path = f"{base}/{requested.json()['id']}/withdraw"
+    async with api_client(session_factory, other_customer) as client:
+        assert (await client.post(path)).status_code == 404
+    async with api_client(session_factory, same_customer) as client:
+        assert (await client.post(path)).status_code == 403
+    async with api_client(session_factory, requester) as client:
+        withdrawn = await client.post(path)
+        assert withdrawn.status_code == 200, withdrawn.text
+        assert withdrawn.json()["status"] == "CANCELLED"
+        assert (await client.post(path)).status_code == 409
+    async with session_factory() as session:
+        expired = await session.get(InspectionAvailabilityQuote, first["quote_id"])
+        assert expired is not None
+        expired.expires_at = utc_now() - timedelta(seconds=1)
+        await session.commit()
+    async with api_client(session_factory, requester) as client:
+        expired_request = await client.post(
+            booking_path + "/change-requests",
+            json={"availability_quote_id": first["quote_id"]},
+        )
+        assert expired_request.status_code == 422, expired_request.text
+    async with api_client(session_factory, admin) as client:
+        proposed = await client.post(
+            booking_path + "/change-requests",
+            json={
+                "availability_quote_id": second["quote_id"],
+                "inspector_user_id": inspector_id,
+            },
+        )
+        assert proposed.status_code == 201, proposed.text
+    async with api_client(session_factory, same_customer) as client:
+        declined = await client.post(f"{base}/{proposed.json()['id']}/withdraw")
+        assert declined.status_code == 200, declined.text
+        assert declined.json()["status"] == "CANCELLED"
+        after_withdrawal = await client.get(booking_path)
+        assert after_withdrawal.json()["appointment"] == confirmed["appointment"]
+    async with session_factory() as session:
+        event = await session.scalar(
+            select(AuditEvent).where(
+                AuditEvent.action == "inspection_booking_change.withdrawn",
+                AuditEvent.entity_id == requested.json()["id"],
+            )
+        )
+        assert event is not None
 
 
 @pytest.mark.asyncio

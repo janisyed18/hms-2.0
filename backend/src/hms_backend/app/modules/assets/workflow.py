@@ -176,6 +176,7 @@ class Capabilities:
     confirm_reschedule: bool = False
     write_inspection: bool = False
     approve: bool = False
+    issue_certificate: bool = False
 
 
 @dataclass(frozen=True)
@@ -479,7 +480,7 @@ def _next_action(
             TargetType.INSPECTION,
             inspection_id,
         )
-    if status == S.READY_FOR_CERTIFICATE and can.approve:
+    if status == S.READY_FOR_CERTIFICATE and can.issue_certificate:
         return NextAction(
             ActionCode.ISSUE_CERTIFICATE,
             "Issue certificate",

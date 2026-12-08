@@ -179,6 +179,8 @@ const allPermissions: StaffPermission[] = [
   "asset:write",
   "inspection:book",
   "inspection:write",
+  "inspection:review",
+  "certificate:issue",
   "certificate:approve",
   "reference:admin",
   "user:admin",
@@ -194,6 +196,8 @@ const rolePermissions: Record<StaffRole, StaffPermission[]> = {
     "asset:read",
     "asset:write",
     "inspection:book",
+    "inspection:review",
+    "certificate:issue",
     "reference:admin",
     "user:admin",
     "device:admin",
@@ -201,7 +205,7 @@ const rolePermissions: Record<StaffRole, StaffPermission[]> = {
   ],
   INSPECTOR: ["customer:read", "asset:read", "inspection:write"],
   ASSEMBLY: ["customer:read", "asset:read", "asset:write"],
-  REVIEWER: ["customer:read", "asset:read", "certificate:approve"],
+  REVIEWER: ["customer:read", "asset:read", "inspection:review", "certificate:issue", "certificate:approve"],
   CUSTOMER_USER: ["customer:read", "asset:read", "inspection:book"]
 };
 
@@ -709,7 +713,7 @@ export function HmsApp({ session: providedSession, onLogout, portalMode = false 
                   {renderedActiveModule === "inspections" ? (
                     <InspectionsWorkspace
                       canBook={hasPermission(session, "inspection:book")}
-                      canApprove={hasPermission(session, "certificate:approve")}
+                      canApprove={hasPermission(session, "inspection:review")}
                       canApproveBookings={session.roles.some((role) =>
                         role === "SUPER_ADMIN" || role === "HMS_ADMIN"
                       )}
@@ -722,6 +726,7 @@ export function HmsApp({ session: providedSession, onLogout, portalMode = false 
                   ) : null}
                   {renderedActiveModule === "certificates" ? (
                     <CertificatesWorkspace
+                      canIssue={hasPermission(session, "certificate:issue")}
                       canManage={hasPermission(session, "certificate:approve")}
                     />
                   ) : null}

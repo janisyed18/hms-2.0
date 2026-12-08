@@ -49,7 +49,7 @@ function expiringSoonCount(certificates: CertificateRecord[]) {
   }).length;
 }
 
-export function CertificatesWorkspace({ canManage }: { canManage: boolean }) {
+export function CertificatesWorkspace({ canIssue, canManage }: { canIssue: boolean; canManage: boolean }) {
   const workspace = useCertificatesWorkspace();
   const issuedCount = countByStatus(workspace.certificates, "ISSUED");
   const revokedCount = countByStatus(workspace.certificates, "REVOKED");
@@ -181,7 +181,7 @@ export function CertificatesWorkspace({ canManage }: { canManage: boolean }) {
       <div className={`inspection-layout certificate-layout${workspace.selectedCertificate ? "" : " detail-closed"}`}>
         <div className="inspection-table-wrap certificate-table-wrap">
           <ModuleTable
-            actionLabel={canManage ? "Issue Certificate" : undefined}
+            actionLabel={canIssue ? "Issue Certificate" : undefined}
             actionsInToolbar
             className="asset-register-table certificate-register-table"
             columns={columns}
@@ -244,7 +244,7 @@ export function CertificatesWorkspace({ canManage }: { canManage: boolean }) {
             filtersInitiallyOpen
             getRowKey={(certificate) => certificate.id}
             items={workspace.visibleCertificates}
-            onAction={canManage ? workspace.openCreate : undefined}
+            onAction={canIssue ? workspace.openCreate : undefined}
             onQueryChange={workspace.setQuery}
             onRowSelect={workspace.openDetail}
             query={workspace.query}
@@ -292,7 +292,7 @@ export function CertificatesWorkspace({ canManage }: { canManage: boolean }) {
           ? `${workspace.lifecycle.target.action === "revoke" ? "Revoke" : "Supersede"} certificate ${workspace.lifecycle.target.certificate.number}?`
           : "Change certificate?"}
       />
-      {canManage ? (
+      {canIssue ? (
         <CertificateForm
           issuedInspectionIds={workspace.issuedInspectionIds}
           open={workspace.isFormOpen}

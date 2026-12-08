@@ -334,6 +334,26 @@ def _require_inspection_booking(principal: Principal) -> None:
         ) from exc
 
 
+def _require_inspection_review(principal: Principal) -> None:
+    try:
+        require_permission(principal, Permission.INSPECTION_REVIEW)
+    except PermissionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+        ) from exc
+
+
+def _require_certificate_issue(principal: Principal) -> None:
+    try:
+        require_permission(principal, Permission.CERTIFICATE_ISSUE)
+    except PermissionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+        ) from exc
+
+
 def _require_certificate_approve(principal: Principal) -> None:
     try:
         require_permission(principal, Permission.CERTIFICATE_APPROVE)
@@ -2180,7 +2200,9 @@ async def list_inspections(
         statement = statement.where(Inspection.status == status_filter)
     if inspection_type:
         statement = statement.where(Inspection.inspection_type == inspection_type)
-    if result:
+    if result == "PENDING":
+        statement = statement.where(Inspection.result.is_(None))
+    elif result:
         statement = statement.where(Inspection.result == result)
     if asset_id:
         statement = statement.where(Inspection.asset_id == asset_id)
@@ -2188,17 +2210,27 @@ async def list_inspections(
         statement = statement.where(Asset.customer_id == customer_id)
     if product_id:
         statement = statement.where(Asset.product_id == product_id)
-    if search:
-        search_pattern = f"%{search.lower()}%"
-        statement = statement.where(
+    if search and (query := search.strip().lower()):
+        statement = statement.join(Asset.product).where(
             or_(
-                func.lower(Asset.asset_number).like(search_pattern),
-                func.lower(Asset.asset_name).like(search_pattern),
-                func.lower(Asset.tag).like(search_pattern),
-                func.lower(Customer.code).like(search_pattern),
-                func.lower(Customer.name).like(search_pattern),
-                func.lower(Inspection.inspector_user_id).like(search_pattern),
-                func.lower(Inspection.reviewer_user_id).like(search_pattern),
+                func.lower(Asset.asset_number).contains(query, autoescape=True),
+                func.lower(Asset.asset_name).contains(query, autoescape=True),
+                func.lower(Asset.tag).contains(query, autoescape=True),
+                func.lower(Customer.code).contains(query, autoescape=True),
+                func.lower(Customer.name).contains(query, autoescape=True),
+                func.lower(Product.code).contains(query, autoescape=True),
+                func.lower(Product.name).contains(query, autoescape=True),
+                func.lower(Inspection.inspection_type).contains(query, autoescape=True),
+                func.lower(Inspection.status).contains(query, autoescape=True),
+                func.lower(func.coalesce(Inspection.result, "PENDING")).contains(
+                    query, autoescape=True
+                ),
+                func.lower(Inspection.inspector_user_id).contains(
+                    query, autoescape=True
+                ),
+                func.lower(Inspection.reviewer_user_id).contains(
+                    query, autoescape=True
+                ),
             )
         )
 
@@ -2218,7 +2250,7 @@ async def list_inspections(
             }
         ),
         default="-created_at",
-    )
+    ).order_by(Inspection.id)
     inspections = (await session.scalars(statement.offset(offset).limit(limit))).all()
     return InspectionListResponse(
         total=total,
@@ -2757,13 +2789,8 @@ async def reassign_inspection_booking_inspector(
             detail="Customer users cannot reassign inspectors",
         )
     booking = await _get_visible_inspection_booking_or_404(
-        session, booking_id, principal
+        session, booking_id, principal, lock=True
     )
-    booking = await session.scalar(
-        _inspection_booking_statement()
-        .where(InspectionBooking.id == booking.id)
-        .with_for_update(of=InspectionBooking)
-    ) or booking
     appointment = booking.appointment
     if (
         booking.status != InspectionBookingStatus.APPROVED.value
@@ -2964,13 +2991,8 @@ async def cancel_inspection_booking(
 ) -> InspectionBookingRead:
     _require_inspection_booking(principal)
     booking = await _get_visible_inspection_booking_or_404(
-        session, booking_id, principal
+        session, booking_id, principal, lock=True
     )
-    booking = await session.scalar(
-        _inspection_booking_statement()
-        .where(InspectionBooking.id == booking.id)
-        .with_for_update(of=InspectionBooking)
-    ) or booking
     if booking.status not in {
         InspectionBookingStatus.PENDING_APPROVAL.value,
         InspectionBookingStatus.APPROVED.value,
@@ -3054,7 +3076,7 @@ async def create_inspection_booking_change_request(
 ) -> InspectionAppointmentChangeRequestRead:
     _require_inspection_booking(principal)
     booking = await _get_visible_inspection_booking_or_404(
-        session, booking_id, principal
+        session, booking_id, principal, lock=True
     )
     if (
         booking.status != InspectionBookingStatus.APPROVED.value
@@ -3064,6 +3086,20 @@ async def create_inspection_booking_change_request(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Only a confirmed inspection booking can be rescheduled",
+        )
+    # Serialise creation and decisions on the booking, including the no-row-yet case.
+    # The eager-loaded requests reflect the latest state after the lock is acquired.
+    if any(
+        change.deleted_at is None
+        and change.status in {
+            InspectionChangeRequestStatus.PENDING_ADMIN_APPROVAL.value,
+            InspectionChangeRequestStatus.PENDING_CUSTOMER_CONFIRMATION.value,
+        }
+        for change in booking.change_requests
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A reschedule request is already pending for this booking",
         )
     quote = await _get_valid_availability_quote(
         session, booking, payload.availability_quote_id
@@ -3162,7 +3198,9 @@ async def approve_inspection_booking_change_request(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only Admin can approve customer reschedule requests",
         )
-    change = await _get_visible_change_request_or_404(session, change_id, principal)
+    booking, change = await _get_visible_change_request_or_404(
+        session, change_id, principal
+    )
     if change.status != InspectionChangeRequestStatus.PENDING_ADMIN_APPROVAL.value:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -3171,7 +3209,7 @@ async def approve_inspection_booking_change_request(
     inspector = await _get_active_inspector_or_422(session, payload.inspector_user_id)
     await _apply_appointment_change(
         session,
-        change.booking,
+        booking,
         change,
         inspector=inspector,
         actor_id=principal.user_id,
@@ -3196,7 +3234,9 @@ async def confirm_inspection_booking_change_request(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only the customer can confirm an Admin reschedule proposal",
         )
-    change = await _get_visible_change_request_or_404(session, change_id, principal)
+    booking, change = await _get_visible_change_request_or_404(
+        session, change_id, principal
+    )
     if (
         change.status
         != InspectionChangeRequestStatus.PENDING_CUSTOMER_CONFIRMATION.value
@@ -3215,11 +3255,54 @@ async def confirm_inspection_booking_change_request(
     )
     await _apply_appointment_change(
         session,
-        change.booking,
+        booking,
         change,
         inspector=inspector,
         actor_id=principal.user_id,
         user_id=principal.persisted_user_id,
+    )
+    await session.commit()
+    return _inspection_booking_change_request_read(change)
+
+
+@router.post(
+    "/inspection-booking-change-requests/{change_id}/withdraw",
+    response_model=InspectionAppointmentChangeRequestRead,
+)
+async def withdraw_inspection_booking_change_request(
+    change_id: str,
+    session: SessionDep,
+    principal: PrincipalDep,
+) -> InspectionAppointmentChangeRequestRead:
+    _require_inspection_booking(principal)
+    _, change = await _get_visible_change_request_or_404(session, change_id, principal)
+    if change.status not in {
+        InspectionChangeRequestStatus.PENDING_ADMIN_APPROVAL.value,
+        InspectionChangeRequestStatus.PENDING_CUSTOMER_CONFIRMATION.value,
+    }:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only a pending reschedule request can be withdrawn",
+        )
+    if (
+        is_customer_scoped(principal)
+        and change.status == InspectionChangeRequestStatus.PENDING_ADMIN_APPROVAL.value
+        and change.requested_by_user_id != principal.persisted_user_id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the requester or an Admin can withdraw this request",
+        )
+    before = change.to_audit_dict()
+    change.status = InspectionChangeRequestStatus.CANCELLED.value
+    change.reviewed_by_user_id = principal.persisted_user_id
+    change.reviewed_at = utc_now()
+    await record_update(
+        session,
+        change,
+        actor_id=principal.user_id,
+        action="inspection_booking_change.withdrawn",
+        before=before,
     )
     await session.commit()
     return _inspection_booking_change_request_read(change)
@@ -3440,7 +3523,7 @@ async def approve_inspection(
     session: SessionDep,
     principal: PrincipalDep,
 ) -> InspectionRead:
-    _require_certificate_approve(principal)
+    _require_inspection_review(principal)
     inspection = await _get_inspection_or_404(
         session, inspection_id, principal, lock=True
     )
@@ -3486,7 +3569,7 @@ async def reject_inspection(
     session: SessionDep,
     principal: PrincipalDep,
 ) -> InspectionRead:
-    _require_certificate_approve(principal)
+    _require_inspection_review(principal)
     inspection = await _get_inspection_or_404(
         session, inspection_id, principal, lock=True
     )
@@ -3559,7 +3642,7 @@ async def issue_certificate(
     session: SessionDep,
     principal: PrincipalDep,
 ) -> CertificateRead:
-    _require_certificate_approve(principal)
+    _require_certificate_issue(principal)
     inspection = await _get_inspection_or_404(session, inspection_id, principal)
     await _require_active_inspection_booking(session, inspection)
     if inspection.certificate is not None:
@@ -3574,6 +3657,8 @@ async def issue_certificate(
         )
 
     if payload.pdf_object_key:
+        # Importing a pre-rendered certificate is stronger than signing a new one.
+        _require_certificate_approve(principal)
         # Legacy path: caller brings a pre-rendered artifact + hash (imports).
         issued_at = datetime.now(UTC).replace(microsecond=0)
         number = (payload.number or "").strip() or generate_certificate_number(
@@ -4386,7 +4471,8 @@ async def get_asset_workflow(
             review_scheduling=can_book and not customer_scoped,
             confirm_reschedule=can_book and customer_scoped,
             write_inspection=has_permission(principal, Permission.INSPECTION_WRITE),
-            approve=has_permission(principal, Permission.CERTIFICATE_APPROVE),
+            approve=has_permission(principal, Permission.INSPECTION_REVIEW),
+            issue_certificate=has_permission(principal, Permission.CERTIFICATE_ISSUE),
         ),
     )
     action = workflow.next_action
@@ -5179,6 +5265,8 @@ async def _get_visible_inspection_booking_or_404(
     session: AsyncSession,
     booking_id: str,
     principal: Principal,
+    *,
+    lock: bool = False,
 ) -> InspectionBooking:
     statement = _apply_customer_scope(
         _inspection_booking_statement().where(InspectionBooking.id == booking_id),
@@ -5187,6 +5275,10 @@ async def _get_visible_inspection_booking_or_404(
     if is_inspector_scoped(principal):
         statement = statement.where(
             InspectionBooking.id.in_(assigned_bookings(principal))
+        )
+    if lock:
+        statement = statement.with_for_update(of=InspectionBooking).execution_options(
+            populate_existing=True
         )
     booking = (await session.scalars(statement)).first()
     if booking is None:
@@ -5935,14 +6027,25 @@ async def _get_valid_availability_quote(
     session: AsyncSession,
     booking: InspectionBooking,
     quote_id: str,
+    *,
+    deciding: bool = False,
 ) -> InspectionAvailabilityQuote:
-    quote = await session.get(InspectionAvailabilityQuote, quote_id)
+    # A pending request already validated the quoted slot at creation. When deciding,
+    # lock against other decisions and recheck the actual slot, not the quote's TTL.
+    quote = (
+        await session.get(
+            InspectionAvailabilityQuote, quote_id,
+            with_for_update=True, populate_existing=True,
+        )
+        if deciding
+        else await session.get(InspectionAvailabilityQuote, quote_id)
+    )
     if (
         quote is None
         or quote.customer_id != booking.customer_id
         or quote.location_id != booking.location_id
         or quote.consumed_at is not None
-        or _as_utc(quote.expires_at) <= utc_now()
+        or (not deciding and _as_utc(quote.expires_at) <= utc_now())
     ):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -5975,7 +6078,7 @@ async def _apply_appointment_change(
             detail="A confirmed appointment and active inspector are required",
         )
     quote = await _get_valid_availability_quote(
-        session, booking, change.availability_quote_id
+        session, booking, change.availability_quote_id, deciding=True
     )
     appointment = booking.appointment
     current_revision = next(
@@ -5983,16 +6086,21 @@ async def _apply_appointment_change(
         for item in appointment.revisions
         if item.revision_number == appointment.current_revision_number
     )
-    if (
-        inspector.id not in quote.candidate_inspector_ids
-        and inspector.id != current_revision.inspector_user_id
+    starts_at = _as_utc(quote.starts_at)
+    ends_at = _as_utc(quote.ends_at)
+    # The quoted candidates are a historical snapshot; the selected inspector's
+    # active status and current allocation are checked at the time of the decision.
+    location_zone = ZoneInfo(booking.location.scheduling_timezone)
+    local_date = starts_at.astimezone(location_zone).date()
+    if starts_at <= utc_now() or ends_at <= starts_at or (
+        starts_at, ends_at
+    ) not in _location_availability_slots(
+        booking.location, local_date, ends_at - starts_at
     ):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="The inspector is no longer available for the selected time",
+            detail="The requested time is no longer available. Choose another time.",
         )
-    starts_at = _as_utc(quote.starts_at)
-    ends_at = _as_utc(quote.ends_at)
     await _assert_booking_resources_available(
         session,
         booking,
@@ -6124,39 +6232,31 @@ async def _get_visible_change_request_or_404(
     session: AsyncSession,
     change_id: str,
     principal: Principal,
-) -> InspectionAppointmentChangeRequest:
-    statement = (
-        select(InspectionAppointmentChangeRequest)
+) -> tuple[InspectionBooking, InspectionAppointmentChangeRequest]:
+    scope = (
+        select(InspectionAppointmentChangeRequest.booking_id)
         .join(InspectionAppointmentChangeRequest.booking)
         .join(InspectionBooking.customer)
-        .options(
-            selectinload(InspectionAppointmentChangeRequest.booking)
-            .selectinload(InspectionBooking.assets)
-            .selectinload(InspectionBookingAsset.asset),
-            selectinload(InspectionAppointmentChangeRequest.booking)
-            .selectinload(InspectionBooking.appointment)
-            .selectinload(InspectionAppointment.revisions)
-            .selectinload(InspectionAppointmentRevision.allocations),
-        )
         .where(
             InspectionAppointmentChangeRequest.id == change_id,
             InspectionAppointmentChangeRequest.deleted_at.is_(None),
             InspectionBooking.deleted_at.is_(None),
         )
-        # Approving or confirming reads this status and then writes a new appointment
-        # revision. Two admins acting on the same request would both read it as
-        # pending and both write revision n+1, so hold the row until one commits: the
-        # other then reads the status it left and is refused.
-        .with_for_update(of=InspectionAppointmentChangeRequest)
     )
-    statement = _apply_customer_scope(statement, principal)
-    change = (await session.scalars(statement)).first()
-    if change is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Inspection booking change request not found",
+    booking_id = await session.scalar(_apply_customer_scope(scope, principal))
+    if booking_id is not None:
+        # The booking serialises the entire reschedule lifecycle. Load the change
+        # only after the lock, so a retried decision sees the committed status.
+        booking = await _get_visible_inspection_booking_or_404(
+            session, booking_id, principal, lock=True
         )
-    return change
+        for change in booking.change_requests:
+            if change.id == change_id and change.deleted_at is None:
+                return booking, change
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail="Inspection booking change request not found",
+    )
 
 
 def _inspection_booking_change_request_read(

@@ -21,6 +21,7 @@ export interface InspectionBookingCardProps {
   onChangeInspector: (booking: InspectionBookingRecord) => void;
   onApproveReschedule: (changeId: string, inspectorId: string) => void;
   onConfirmReschedule: (changeId: string) => void;
+  onWithdrawReschedule?: (bookingId: string, changeId: string) => void;
 }
 
 const OPEN_CHANGE = ["PENDING_ADMIN_APPROVAL", "PENDING_CUSTOMER_CONFIRMATION"];
@@ -73,7 +74,8 @@ export function InspectionBookingCard({
   onCancel,
   onChangeInspector,
   onApproveReschedule,
-  onConfirmReschedule
+  onConfirmReschedule,
+  onWithdrawReschedule
 }: InspectionBookingCardProps) {
   // Which inspector was picked for this booking or for one of its reschedule requests, keyed by id.
   const [picked, setPicked] = useState<Record<string, string>>({});
@@ -86,6 +88,11 @@ export function InspectionBookingCard({
   const byStatus = (status: InspectionBookingChangeRequest["status"]) => booking.changeRequests.filter((change) => change.status === status);
   const awaitingAdmin = byStatus("PENDING_ADMIN_APPROVAL");
   const awaitingCustomer = byStatus("PENDING_CUSTOMER_CONFIRMATION");
+  const withdrawButton = (changeId: string) => confirmed && onWithdrawReschedule ? (
+    <ActionButton disabled={busy} onClick={() => onWithdrawReschedule(booking.id, changeId)} variant="ghost">
+      Cancel reschedule request
+    </ActionButton>
+  ) : null;
   const inspectorName =
     inspectors.find((inspector) => inspector.id === booking.inspectorUserId)?.displayName ??
     (booking.inspectorUserId ? "Assigned" : "Not assigned");
@@ -197,6 +204,7 @@ export function InspectionBookingCard({
             >
               Approve reschedule
             </ActionButton>
+            {withdrawButton(change.id)}
           </span>
           {missingPrompt(change.id)}
         </div>
@@ -210,6 +218,7 @@ export function InspectionBookingCard({
             <time dateTime={change.startsAt}>{when(change.startsAt)}</time>
           </span>
           <span className="booking-status booking-status--pending">Awaiting customer confirmation</span>
+          {withdrawButton(change.id)}
         </div>
       )) : null}
 

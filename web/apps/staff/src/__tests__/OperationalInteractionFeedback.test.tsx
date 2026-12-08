@@ -188,11 +188,21 @@ describe("Retest schedule detail", () => {
 });
 
 describe("Certificates", () => {
+  it("lets an issue-only operator open the form but not change an existing certificate", async () => {
+    const user = userEvent.setup();
+    render(<CertificatesWorkspace canIssue canManage={false} />);
+    await user.click(await screen.findByText("CERT-1"));
+    expect(screen.queryByRole("button", { name: "Revoke certificate" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /mark superseded|supersede certificate/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Issue Certificate|Add Certificate/ }));
+    expect(await screen.findByLabelText("Approved inspection")).toBeVisible();
+  });
+
   it("keeps the issue drawer open with its choices when the certificate service fails, then issues on retry", async () => {
     client.issueCertificate.mockRejectedValueOnce(api(502, "Bad gateway: signing provider timed out"));
     client.issueCertificate.mockResolvedValueOnce({ ...certificate, id: "cert-2", number: "CERT-HMS-001842-1" });
     const user = userEvent.setup();
-    render(<CertificatesWorkspace canManage />);
+    render(<CertificatesWorkspace canIssue canManage />);
     await screen.findByText("CERT-1");
     await user.click(screen.getByRole("button", { name: /Issue Certificate|Add Certificate/ }));
     expect(screen.getByLabelText("Approved inspection")).toBeRequired();
@@ -229,7 +239,7 @@ describe("Certificates", () => {
     client.revokeCertificate.mockRejectedValueOnce(api(409, "Only issued certificates can be revoked."));
     client.revokeCertificate.mockResolvedValueOnce({ ...certificate, status: "REVOKED" });
     const user = userEvent.setup();
-    render(<CertificatesWorkspace canManage />);
+    render(<CertificatesWorkspace canIssue canManage />);
     await user.click(await screen.findByText("CERT-1"));
     await user.click(await screen.findByRole("button", { name: "Revoke certificate" }));
     const dialog = screen.getByRole("alertdialog", { name: "Revoke certificate CERT-1?" });

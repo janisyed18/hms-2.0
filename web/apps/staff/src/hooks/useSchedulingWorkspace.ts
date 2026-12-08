@@ -395,6 +395,10 @@ export function useSchedulingWorkspace({
     run(bookingId, "Reschedule approved.", () =>
       createHmsClient().approveInspectionBookingReschedule(changeId, inspectorUserId),
     { key: "approve-reschedule", fallback: "The reschedule could not be approved. Try again.", availability: true });
+  const withdrawReschedule = (bookingId: string, changeId: string) =>
+    run(bookingId, "Reschedule request closed. The current appointment is unchanged.", () =>
+      createHmsClient().withdrawInspectionBookingReschedule(changeId),
+    { key: "withdraw-reschedule", fallback: "The reschedule request could not be closed. Try again." });
   /** Resolves to null once saved, or to the refusal message, so the dialog can stay open and show it. */
   const reassignInspector = async (bookingId: string, inspectorUserId: string): Promise<string | null> => {
     let failure: string | null = null;
@@ -450,6 +454,7 @@ export function useSchedulingWorkspace({
     anchor,
     approveBooking,
     approveReschedule,
+    withdrawReschedule,
     checkInspectorAvailability,
     reassignInspector,
     busy,

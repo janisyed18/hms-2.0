@@ -93,7 +93,8 @@ def _capabilities(principal: Principal) -> Capabilities:
         review_scheduling=can_book and not customer_scoped,
         confirm_reschedule=can_book and customer_scoped,
         write_inspection=has_permission(principal, Permission.INSPECTION_WRITE),
-        approve=has_permission(principal, Permission.CERTIFICATE_APPROVE),
+        approve=has_permission(principal, Permission.INSPECTION_REVIEW),
+        issue_certificate=has_permission(principal, Permission.CERTIFICATE_ISSUE),
     )
 
 
