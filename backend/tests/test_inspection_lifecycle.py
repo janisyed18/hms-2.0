@@ -383,16 +383,23 @@ async def test_each_step_needs_its_own_permission(
         approve = await client.post(url(inspection_id, "approve"))
         reject = await client.post(url(inspection_id, "reject"), json={"reason": "no"})
     assert approve.status_code == reject.status_code == 403
-    for who in (ADMIN, CUSTOMER):
-        async with api_client(session_factory, who) as client:
-            assert (await client.post(url(inspection_id, "approve"))).status_code == 403
+    async with api_client(session_factory, CUSTOMER) as client:
+        assert (await client.post(url(inspection_id, "approve"))).status_code == 403
+        rejected_response = await client.post(
+            url(inspection_id, "reject"), json={"reason": "no"}
+        )
+        assert rejected_response.status_code == 403
     async with api_client(session_factory, REVIEWER) as client:
-        # A reviewer reviews; they do not submit or rework.
+        assert (await client.post(url(inspection_id, "submit"))).status_code == 403
+        assert (await client.post(url(inspection_id, "rework"))).status_code == 403
+    async with api_client(session_factory, ADMIN) as client:
+        # Staff can review a submission, but not perform or restart the field work.
+        response = await client.get(url(inspection_id))
+        assert response.status_code == 200 and response.json()["pressure_test"]
         assert (await client.post(url(inspection_id, "submit"))).status_code == 403
         assert (
             await client.post(url(inspection_id, "reject"), json={"reason": "again"})
         ).status_code == 200
-        assert (await client.post(url(inspection_id, "rework"))).status_code == 403
     for who in (ADMIN, CUSTOMER):
         async with api_client(session_factory, who) as client:
             assert (await client.post(url(inspection_id, "rework"))).status_code == 403

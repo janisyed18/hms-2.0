@@ -18,6 +18,7 @@ const client = vi.hoisted(() => ({
   cancelInspectionBooking: vi.fn(),
   approveInspectionBookingReschedule: vi.fn(),
   requestInspectionBookingReschedule: vi.fn(),
+  withdrawInspectionBookingReschedule: vi.fn(),
   createInspectionBooking: vi.fn(),
   getInspectionBooking: vi.fn(),
   reassignInspectionBookingInspector: vi.fn(),
@@ -646,6 +647,28 @@ describe("actions go through the existing validated endpoints", () => {
     await user.click(within(drawer).getByRole("button", { name: "Approve reschedule" }));
     await waitFor(() => expect(client.approveInspectionBookingReschedule).toHaveBeenCalledWith("c1-chg", "insp-a"));
   });
+
+  it.each(["PENDING_ADMIN_APPROVAL", "PENDING_CUSTOMER_CONFIRMATION"] as const)(
+    "closes a %s request without cancelling the scheduled booking", async (change) => {
+      const entry = { id: "c1", start: "2027-03-01T05:00:00Z", end: "2027-03-01T06:00:00Z" };
+      const asked = booking({ ...entry, change });
+      const confirmed = booking(entry);
+      client.listInspectionSchedule.mockResolvedValue(scheduleResult([asked]));
+      client.withdrawInspectionBookingReschedule.mockResolvedValue(undefined);
+      client.getInspectionBooking.mockResolvedValue(confirmed);
+      const user = userEvent.setup();
+      renderWorkspace();
+      await ready();
+      await user.click(screen.getByRole("button", { name: /Change requested/ }));
+      const drawer = await screen.findByRole("dialog");
+      await user.click(within(drawer).getByRole("button", { name: "Close reschedule request" }));
+      expect(client.withdrawInspectionBookingReschedule).not.toHaveBeenCalled();
+      expect(within(drawer).getByText("The current appointment will stay as scheduled.")).toBeVisible();
+      await user.click(within(drawer).getByRole("button", { name: "Confirm close reschedule" }));
+      await waitFor(() => expect(client.withdrawInspectionBookingReschedule).toHaveBeenCalledWith("c1-chg"));
+      expect(client.cancelInspectionBooking).not.toHaveBeenCalled();
+    }
+  );
 
   it("never reschedules directly: it opens the availability flow, and only a chosen quote is sent", async () => {
     client.listInspectionAvailability.mockResolvedValue([

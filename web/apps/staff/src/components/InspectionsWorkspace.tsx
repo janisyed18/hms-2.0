@@ -215,8 +215,8 @@ export function InspectionsWorkspace({
             <div className="inspection-command-context" aria-label="Current inspection scope">
               <ClipboardCheck aria-hidden="true" size={23} />
               <span>
-                <strong>{workspace.inspections.length} inspection{workspace.inspections.length === 1 ? "" : "s"}</strong>
-                <small>{workspace.visibleInspections.length} matching the current view</small>
+                <strong>{workspace.serverTotal ?? "—"} matching inspection{workspace.serverTotal === 1 ? "" : "s"}</strong>
+                <small>{workspace.inspections.length} loaded in the current view</small>
               </span>
             </div>
             {canBook ? (
@@ -238,6 +238,7 @@ export function InspectionsWorkspace({
           </ActionNotice>
         ) : null}
         <section aria-label="Inspection overview">
+          <p className="field-hint">Counts reflect the loaded inspections in this view.</p>
           <StaggerGroup className="inspection-metrics inspection-command-metrics">
             <InspectionMetric icon={ClipboardCheck} label="Draft" value={draftCount} detail="Awaiting completion" tone="blue" />
             <InspectionMetric icon={Clock3} label="Awaiting review" value={submittedCount} detail="Waiting for a reviewer" tone="amber" />
@@ -255,6 +256,25 @@ export function InspectionsWorkspace({
               </div>
             </div>
           </header>
+          {workspace.bookingError ? (
+            <ActionNotice kind="error" title="Booking list unavailable">
+              {workspace.bookingError}{" "}
+              <button className="secondary-button compact-action" type="button" onClick={workspace.retryBookings}>
+                Retry booking list
+              </button>
+            </ActionNotice>
+          ) : null}
+          {workspace.inspectorError ? (
+            <ActionNotice kind="error" title="Inspector list unavailable">
+              {workspace.inspectorError}{" "}
+              <button className="secondary-button compact-action" type="button" onClick={() => void workspace.loadInspectors()}>
+                Retry inspector list
+              </button>
+            </ActionNotice>
+          ) : null}
+          {workspace.isLoadingBookings ? (
+            <p role="status">Loading inspection bookings…</p>
+          ) : null}
           {workspace.bookings.length ? (
             <div className="inspection-booking-list" aria-label="Inspection bookings">
               {(showAllBookings ? workspace.bookings : workspace.bookings.slice(0, 4)).map((booking) => (
@@ -271,7 +291,9 @@ export function InspectionsWorkspace({
                   onConfirmReschedule={(changeId) => void workspace.confirmInspectionBookingReschedule(changeId)}
                   onDecline={(target) => workspace.bookingDecision.request({ action: "reject", booking: target })}
                   onRequestReschedule={workspace.openReschedule}
-                  pendingAction={workspace.pendingAction}
+                  onWithdrawReschedule={canApproveBookings ? (bookingId, changeId) =>
+                    workspace.rescheduleWithdrawal.request({ bookingId, changeId }) : undefined}
+                  pendingAction={workspace.pendingAction ?? (workspace.rescheduleWithdrawal.pending ? "withdraw" : null)}
                 />
               ))}
               {!showAllBookings && workspace.bookings.length > 4 ? (
@@ -302,12 +324,12 @@ export function InspectionsWorkspace({
                 whenLabel={changingBooking ? formatLocationDateTime(changingBooking.scheduledAt, changingBooking.location.schedulingTimezone) : undefined}
               />
             </div>
-          ) : (
+          ) : !workspace.isLoadingBookings && !workspace.bookingError ? (
             <p className="inspection-booking-empty">
               <CalendarDays aria-hidden="true" size={22} />
               <span><strong>No inspection bookings are scheduled.</strong> Book a site visit to coordinate inspection work.</span>
             </p>
-          )}
+          ) : null}
         </section>
         <div className="inspection-filter-tabs" role="tablist" aria-label="Inspection status filters">
           {statusFilters.map((filter) => (
@@ -325,10 +347,22 @@ export function InspectionsWorkspace({
         </div>
       </div>
 
+      {workspace.activeReviewRead?.state === "loading" ? (
+        <ActionNotice kind="info" title="Checking the submitted report">
+          Fetching the latest inspection measurements before review.
+        </ActionNotice>
+      ) : workspace.activeReviewRead?.state === "failed" ? (
+        <ActionNotice kind="error" title="Latest report unavailable">
+          {workspace.activeReviewRead.message} Review actions are unavailable until the report loads.{" "}
+          <button className="secondary-button compact-action" type="button" onClick={workspace.retryReviewDetail}>
+            Retry loading report
+          </button>
+        </ActionNotice>
+      ) : null}
       <div className={`inspection-layout${workspace.selectedInspection ? " detail-open" : " detail-closed"}`}>
         {workspace.selectedInspection && workspace.ratingReady ? (
           <InspectionDetail
-            canApprove={canApprove}
+            canApprove={canApprove && !workspace.activeReviewRead}
             canWrite={canWrite}
             inspection={workspace.selectedInspection}
             ratingFor={workspace.ratingFor}
@@ -343,6 +377,16 @@ export function InspectionsWorkspace({
           />
         ) : (
           <div className="inspection-table-wrap">
+            {workspace.error ? (
+              <ActionNotice kind="error" title={workspace.inspections.length ? "Could not load more inspections" : "Inspection list unavailable"}>
+                {workspace.error}{" "}
+                {!workspace.inspections.length ? (
+                  <button className="secondary-button compact-action" type="button" onClick={workspace.retryInspectionList}>
+                    Retry inspection list
+                  </button>
+                ) : null}
+              </ActionNotice>
+            ) : null}
             <ModuleTable
               actionLabel={canWrite ? "Create inspection" : undefined}
               actionVariant="secondary"
@@ -361,7 +405,10 @@ export function InspectionsWorkspace({
               emptyHint="Inspections appear here once one is created or an inspector starts a booked visit."
               emptyLabel="No inspections match the current filters."
               loadedCount={workspace.inspections.length}
+              loadingMore={workspace.loadingMoreInspections}
               noun="inspections"
+              onLoadMore={workspace.hasMoreInspections ? workspace.loadMoreInspections : undefined}
+              serverFiltered
               onClearFilters={workspace.clearInspectionFilters}
               totalCount={workspace.serverTotal}
               exportRows={(inspection) => [
@@ -418,7 +465,7 @@ export function InspectionsWorkspace({
               searchLabel="Search inspections"
               searchPlaceholder="Search inspections by asset, customer or product"
               tableLabel="Inspection records"
-              error={workspace.error}
+              error={workspace.inspections.length ? null : workspace.error}
             />
           </div>
         )}
@@ -438,6 +485,17 @@ export function InspectionsWorkspace({
         title={workspace.bookingDecision.target
           ? `${workspace.bookingDecision.target.action === "reject" ? "Decline" : "Cancel"} the booking at ${workspace.bookingDecision.target.booking.location.name}?`
           : "Change booking?"}
+      />
+      <ConfirmDialog
+        confirmLabel="Cancel reschedule request"
+        error={workspace.rescheduleWithdrawal.error}
+        message="The current confirmed appointment time and inspector stay in place."
+        onCancel={workspace.rescheduleWithdrawal.cancel}
+        onConfirm={() => void workspace.rescheduleWithdrawal.confirm()}
+        open={workspace.rescheduleWithdrawal.target !== null}
+        pending={workspace.rescheduleWithdrawal.pending}
+        pendingLabel="Cancelling request…"
+        title="Cancel this reschedule request?"
       />
       {canWrite ? (
         <InspectionForm

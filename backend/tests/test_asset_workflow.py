@@ -60,6 +60,7 @@ ALL = Capabilities(
     confirm_reschedule=True,
     write_inspection=True,
     approve=True,
+    issue_certificate=True,
 )
 NONE = Capabilities()
 
@@ -802,7 +803,7 @@ def test_scheduling_actions_carry_the_booking() -> None:
         (WorkflowStatus.IN_PROGRESS, "write_inspection"),
         (WorkflowStatus.CHANGES_REQUIRED, "write_inspection"),
         (WorkflowStatus.AWAITING_REVIEW, "approve"),
-        (WorkflowStatus.READY_FOR_CERTIFICATE, "approve"),
+        (WorkflowStatus.READY_FOR_CERTIFICATE, "issue_certificate"),
     ],
 )
 def test_the_action_is_left_out_without_its_capability(
@@ -975,7 +976,11 @@ async def test_endpoint_offers_the_review_only_to_someone_who_may_approve(
         reviewer = (await client.get(path)).json()
     async with api_client(session_factory, principal(Role.HMS_ADMIN)) as client:
         admin = (await client.get(path)).json()
-    assert reviewer["status"] == admin["status"] == "AWAITING_REVIEW"
+    async with api_client(session_factory, principal(Role.ASSEMBLY)) as client:
+        assembly = (await client.get(path)).json()
+    assert {profile["status"] for profile in (reviewer, admin, assembly)} == {
+        "AWAITING_REVIEW"
+    }
     assert reviewer["related"]["inspection_id"] == world["inspection"]
     assert reviewer["next_action"] == {
         "code": "REVIEW_INSPECTION",
@@ -984,7 +989,8 @@ async def test_endpoint_offers_the_review_only_to_someone_who_may_approve(
         "target_id": world["inspection"],
         "inspection_id": None,
     }
-    assert admin["next_action"] is None  # can see it, may not act on it
+    assert admin["next_action"] == reviewer["next_action"]
+    assert assembly["next_action"] is None  # can see it, may not act on it
 
 
 @pytest.mark.asyncio

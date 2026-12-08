@@ -21,9 +21,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from hms_backend.app.api.records import (
     approve_inspection_booking_change_request,
     cancel_inspection_booking,
+    create_inspection_booking_change_request,
 )
 from hms_backend.app.api.schemas import (
     InspectionAppointmentChangeRequestApproval,
+    InspectionAppointmentChangeRequestCreate,
     InspectionBookingCancelRequest,
 )
 from hms_backend.app.api.sync import _inspector_work_contexts, sync_push
@@ -785,3 +787,71 @@ async def test_two_admins_reassigning_at_once_leave_one_inspector(
         )
         assert inspector_holds[0].resource_id == current.inspector_user_id
         assert inspector_holds[0].revision_id == current.id
+
+
+
+@pytest.mark.asyncio
+async def test_concurrent_reschedule_creation_leaves_one_pending_request(
+    database: async_sessionmaker[AsyncSession],
+    assignment: Assignment,
+) -> None:
+    async with database() as session:
+        old = await session.get(
+            InspectionAppointmentChangeRequest, assignment.change_id
+        )
+        booking = await session.get(InspectionBooking, assignment.context.booking_id)
+        assert old is not None and booking is not None
+        old.status = "CANCELLED"
+        slots = [
+            InspectionAvailabilityQuote(
+                customer_id=booking.customer_id,
+                location_id=booking.location_id,
+                starts_at=datetime(2031, 1, 2, hour, tzinfo=UTC),
+                ends_at=datetime(2031, 1, 2, hour + 1, tzinfo=UTC),
+                candidate_inspector_ids=[],
+                expires_at=datetime.now(UTC) + timedelta(minutes=15),
+            )
+            for hour in (8, 9)
+        ]
+        session.add_all(slots)
+        await session.commit()
+        quote_ids = [slot.id for slot in slots]
+        customer = Principal(
+            user_id="customer",
+            roles=frozenset({Role.CUSTOMER_USER}),
+            customer_ids=frozenset({booking.customer_id}),
+        )
+
+    async with database() as session_a, database() as session_b:
+        outcomes = await asyncio.gather(
+            *(
+                create_inspection_booking_change_request(
+                    assignment.context.booking_id,
+                    InspectionAppointmentChangeRequestCreate(
+                        availability_quote_id=quote_id,
+                    ),
+                    session,
+                    customer,
+                )
+                for session, quote_id in zip(
+                    (session_a, session_b), quote_ids, strict=True
+                )
+            ),
+            return_exceptions=True,
+        )
+    successes = [result for result in outcomes if not isinstance(result, BaseException)]
+    refusals = [result for result in outcomes if isinstance(result, HTTPException)]
+    assert len(successes) == len(refusals) == 1, outcomes
+    assert successes[0].status == "PENDING_ADMIN_APPROVAL"
+    assert refusals[0].status_code == status.HTTP_409_CONFLICT
+    async with database() as session:
+        pending = await session.scalar(
+            select(func.count())
+            .select_from(InspectionAppointmentChangeRequest)
+            .where(
+                InspectionAppointmentChangeRequest.booking_id
+                == assignment.context.booking_id,
+                InspectionAppointmentChangeRequest.status == "PENDING_ADMIN_APPROVAL",
+            )
+        )
+        assert pending == 1

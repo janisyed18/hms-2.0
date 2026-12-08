@@ -230,6 +230,8 @@ export type StaffPermission =
   | "asset:write"
   | "inspection:book"
   | "inspection:write"
+  | "inspection:review"
+  | "certificate:issue"
   | "certificate:approve"
   | "reference:admin"
   | "user:admin"

@@ -2661,6 +2661,13 @@ export function createHmsClient(options: HmsClientOptions = {}) {
       );
     },
 
+    async withdrawInspectionBookingReschedule(id: string): Promise<void> {
+      await request<ApiInspectionBookingChangeRequest>(
+        `/api/v1/inspection-booking-change-requests/${encodeURIComponent(id)}/withdraw`,
+        { method: "POST" }
+      );
+    },
+
     async createInspection(
       values: InspectionCreateValues
     ): Promise<InspectionRecord> {
