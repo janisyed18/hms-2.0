@@ -70,9 +70,9 @@ test.describe("asset workflow summary", () => {
   });
   test.afterAll(() => cleanup());
 
-  test("an asset deep link shows its workflow, and the next action lands on the exact inspection", async ({ browser }) => {
+  test("HMS Admin can open the exact submitted inspection from the asset workflow", async ({ browser }) => {
     test.setTimeout(150_000);
-    const reviewer = await signedInPage(browser, "super.admin@example.test", permanentPasswords.admin);
+    const reviewer = await signedInPage(browser, "hms.admin@example.test", permanentPasswords.admin);
     const page = reviewer.page;
     page.setDefaultTimeout(20_000);
     try {
@@ -95,10 +95,10 @@ test.describe("asset workflow summary", () => {
     }
   });
 
-  test("someone who may not approve sees the status but is offered no action", async ({ browser }) => {
+  test("Assembly sees the submitted status but is offered no review action", async ({ browser }) => {
     test.setTimeout(120_000);
-    const admin = await signedInPage(browser, "hms.admin@example.test", permanentPasswords.admin);
-    const page = admin.page;
+    const assembly = await signedInPage(browser, "assembly@example.test", permanentPasswords.admin);
+    const page = assembly.page;
     page.setDefaultTimeout(20_000);
     try {
       await page.goto(`/?view=assets&asset=${ASSET}`);
@@ -106,7 +106,7 @@ test.describe("asset workflow summary", () => {
       await expect(card).toContainText("Inspection submitted — awaiting approval", SLOW);
       await expect(card.getByRole("button")).toHaveCount(0);
     } finally {
-      await admin.context.close();
+      await assembly.context.close();
     }
   });
 
