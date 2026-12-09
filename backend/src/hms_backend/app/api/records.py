@@ -4766,11 +4766,42 @@ async def _lock_asset_number_counter(session: AsyncSession) -> AssetNumberCounte
     return counter
 
 
+# Keep row 1 as the shared allocation lock and legacy numeric counter. A separate
+# row lets MTS start at 0001 on existing installations without resetting legacy state.
+_MTS_ASSET_NUMBER_COUNTER_ID = 2
+_MTS_ASSET_NUMBER_LIMIT = 9999
+_MTS_ASSET_NUMBER_BATCH_SIZE = 128
+
+
 async def _next_asset_number(session: AsyncSession) -> str:
-    counter = await _lock_asset_number_counter(session)
-    number = counter.next_number
-    counter.next_number = number + 1
-    return f"{number:05d}"
+    # Manual creates and renames take this same transaction lock.
+    await _lock_asset_number_counter(session)
+    counter = await session.get(AssetNumberCounter, _MTS_ASSET_NUMBER_COUNTER_ID)
+    if counter is None:
+        counter = AssetNumberCounter(id=_MTS_ASSET_NUMBER_COUNTER_ID, next_number=1)
+        session.add(counter)
+
+    for batch_start in range(
+        counter.next_number, _MTS_ASSET_NUMBER_LIMIT + 1, _MTS_ASSET_NUMBER_BATCH_SIZE
+    ):
+        stop = min(
+            batch_start + _MTS_ASSET_NUMBER_BATCH_SIZE, _MTS_ASSET_NUMBER_LIMIT + 1
+        )
+        candidates = [f"MTS{number:04d}" for number in range(batch_start, stop)]
+        # No deleted_at filter: the global unique constraint still covers archived data.
+        occupied = set(
+            await session.scalars(
+                select(Asset.asset_number).where(Asset.asset_number.in_(candidates))
+            )
+        )
+        for number, candidate in enumerate(candidates, batch_start):
+            if candidate not in occupied:
+                counter.next_number = number + 1
+                return candidate
+    raise HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail="Automatic Asset Numbers are exhausted (MTS0001 to MTS9999).",
+    )
 
 
 async def _advance_asset_number_counter(

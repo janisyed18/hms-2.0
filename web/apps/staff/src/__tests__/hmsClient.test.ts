@@ -1083,6 +1083,7 @@ describe("hmsClient", () => {
       productId: "product-api-1",
       assetName: "Bay transfer hose",
       serialNumber: "SER-E2E-001",
+      tag: "  TAG-E2E-001  ",
       notes: "Install after pressure test approval.",
       purchaseOrderNumber: "PO-E2E-001",
       installationDate: "2026-01-15",
@@ -1119,6 +1120,7 @@ describe("hmsClient", () => {
           product_id: "product-api-1",
           asset_name: "Bay transfer hose",
           serial_number: "SER-E2E-001",
+          tag: "TAG-E2E-001",
           notes: "Install after pressure test approval.",
           purchase_order_number: "PO-E2E-001",
           installation_date: "2026-01-15",
@@ -1224,6 +1226,25 @@ describe("hmsClient", () => {
     // A save must not reset a schedule that is DUE, or its reminder settings, to UPCOMING and the defaults.
     expect(JSON.parse(fetchMock.mock.calls[0][1].body).retest_schedule).toEqual({ due_at: "2027-01-15" });
     expect(JSON.parse(fetchMock.mock.calls[1][1].body).retest_schedule).toEqual({ due_at: "2027-01-15", status: "UPCOMING" });
+  });
+
+  it("preserves an untouched asset tag and sends null for a deliberate clear", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(okJson(apiAsset));
+    const client = createHmsClient({ fetcher: fetchMock, baseUrl: "" });
+    const blankEnd = { fitting: "", size: "", nominalBore: null, material: null, coupling: null, couplingAddOn: null, attachMethod: null };
+    const values = {
+      customerId: "cust-api-1", locationId: "loc-1", productId: "product-api-1",
+      assetName: "Hose", serialNumber: "SN-1", notes: "", purchaseOrderNumber: "",
+      installationDate: null, graveDate: null, nextInspectionDate: null, lengthM: null,
+      aEnd: blankEnd, bEnd: blankEnd
+    };
+
+    const record = await client.updateAsset("asset-api-1", values, '"1"');
+    await client.updateAsset("asset-api-1", { ...values, tag: null }, '"2"');
+
+    expect(record.tag).toBe("HMS-997950");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).not.toHaveProperty("tag");
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toHaveProperty("tag", null);
   });
 
   it("maps inspection list responses and workflow mutations", async () => {

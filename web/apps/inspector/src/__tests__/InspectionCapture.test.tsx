@@ -89,6 +89,24 @@ describe("inspection capture (inspector)", () => {
     expect(button("Submit")).toBeDisabled();
   });
 
+  it.each(["PLATE-0891", null])("shows the actual synced tag %s or an explicit missing placeholder", async (tag) => {
+    const user = userEvent.setup();
+    const bootstrap = {
+      ...mockBootstrapResponse,
+      records: mockBootstrapResponse.records.map((record) =>
+        record.entity === "Asset" && record.entity_id === "asset-0891"
+          ? { ...record, payload: { ...record.payload, tag } }
+          : record
+      )
+    };
+    vi.stubGlobal("fetch", bootstrapOnly(bootstrap));
+    render(<App initialAccessToken="test-access-token" />);
+    await open(user, "HOS-2024-0891");
+
+    expect(field("Asset tag")).toHaveValue(tag ?? "");
+    expect(field("Asset tag")).toHaveAttribute("placeholder", "Not set");
+  });
+
   it("invents no pressure for a product without a rating", async () => {
     const user = userEvent.setup();
     render(<App initialAccessToken="test-access-token" />);
@@ -169,6 +187,34 @@ describe("inspection capture (inspector)", () => {
     expect(field(CONDITION_CHECKS[0].label)).toHaveValue("PASS");
     expect(field("Certificate result")).toHaveValue("FAIL");
     expect(field("Notes")).toHaveValue("Kink near end B.");
+  });
+
+  it("keeps NA and alphanumeric readings through an offline draft and submission", async () => {
+    const user = userEvent.setup();
+    render(<App initialAccessToken="test-access-token" />);
+    await openAndStart(user, "HOS-2024-0891");
+    await fillWholeForm(user);
+    for (const [label, value] of [["Ohms end A", "NA"], ["Ohms end B", "OL1"], ["Ohms total", "N/A"]]) {
+      expect(field(label)).toHaveAttribute("inputmode", "text");
+      await user.clear(field(label));
+      await user.type(field(label), value);
+    }
+    await user.click(button("Save progress"));
+    await user.click(button("Work queue"));
+    await open(user, "HOS-2024-0891");
+    expect(field("Ohms end A")).toHaveValue("NA");
+    expect(field("Ohms end B")).toHaveValue("OL1");
+    expect(field("Ohms total")).toHaveValue("N/A");
+    expect(button("Submit")).toBeEnabled();
+    await user.click(button("Submit"));
+
+    const submitted = queuedOperations().filter((op) => op.entity === "Inspection").at(-1);
+    expect(submitted).toMatchObject({
+      lifecycleActions: ["start", "submit"],
+      payload: { pressure_test: { measurements: {
+        ohms_end_a: "NA", ohms_end_b: "OL1", ohms_total: "N/A"
+      } } }
+    });
   });
 
   it("shows a draft the server already holds when none is queued on this device", async () => {

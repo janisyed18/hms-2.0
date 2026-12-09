@@ -159,9 +159,9 @@ async def _set_counter(
     factory: async_sessionmaker[AsyncSession], next_number: int
 ) -> None:
     async with factory() as session:
-        counter = await session.get(AssetNumberCounter, 1)
+        counter = await session.get(AssetNumberCounter, 2)
         if counter is None:
-            session.add(AssetNumberCounter(id=1, next_number=next_number))
+            session.add(AssetNumberCounter(id=2, next_number=next_number))
         else:
             counter.next_number = next_number
         await session.commit()
@@ -192,7 +192,8 @@ async def test_two_generated_numbers_never_collide(
     database: async_sessionmaker[AsyncSession],
     place: tuple[str, str, str],
 ) -> None:
-    """AUTO / AUTO: the counter hands each create its own number."""
+    """AUTO / AUTO: the counter hands out consecutive MTS codes."""
+    await _set_counter(database, 4000)
     async with (
         client_for(database, _super("someone-a")) as one,
         client_for(database, _super("someone-b")) as two,
@@ -204,7 +205,7 @@ async def test_two_generated_numbers_never_collide(
 
     assert [response.status_code for response in results] == [201, 201]
     given = [response.json()["asset_number"] for response in results]
-    assert len(set(given)) == 2, f"both creates took the same number: {given}"
+    assert sorted(given) == ["MTS4000", "MTS4001"]
     assert await _numbers(database, place[0]) == sorted(given)
 
 
@@ -214,7 +215,7 @@ async def test_a_generated_number_cannot_land_on_a_manual_one(
     place: tuple[str, str, str],
 ) -> None:
     """AUTO / MANUAL: the number the counter is about to hand out, typed in by hand."""
-    await _set_counter(database, 40100)
+    await _set_counter(database, 4010)
     async with (
         client_for(database, _super("someone-a")) as one,
         client_for(database, _super("someone-b")) as two,
@@ -224,17 +225,18 @@ async def test_a_generated_number_cannot_land_on_a_manual_one(
             two.post(
                 "/api/v1/assets",
                 json=_body(
-                    place, asset_number="40100", generate_asset_number=False
+                    place, asset_number="MTS4010", generate_asset_number=False
                 ),
             ),
         )
 
     statuses = sorted(response.status_code for response in results)
-    # Whoever commits second must be refused rather than duplicate the number.
+    # If manual wins, automatic skips it. Otherwise manual gets a conflict.
     assert statuses in ([201, 201], [201, 409]), statuses
     stored = await _numbers(database, place[0])
     assert len(stored) == len(set(stored)), f"the same number twice: {stored}"
-    assert len(stored) == statuses.count(201)
+    expected = ["MTS4010", "MTS4011"] if statuses == [201, 201] else ["MTS4010"]
+    assert stored == expected
 
 
 @pytest.mark.asyncio

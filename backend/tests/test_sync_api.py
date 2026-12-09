@@ -401,6 +401,12 @@ async def test_inspector_assignments_isolate_reads_writes_and_reassignment(
             await client.get("/api/v1/sync/bootstrap", headers=sync_headers())
         ).json()
         a_records = a_bootstrap["records"]
+        assert next(
+            record["payload"]["tag"]
+            for record in a_records
+            if record["entity"] == "Asset"
+            and record["entity_id"] == seeded_sync_session["vopak_asset_id"]
+        ) == "HMS-997950"
         context = a_bootstrap["work_contexts"][0]
         operation["operations"][0]["work_context"] = context
         a_bookings = (await client.get("/api/v1/inspection-bookings")).json()["items"]

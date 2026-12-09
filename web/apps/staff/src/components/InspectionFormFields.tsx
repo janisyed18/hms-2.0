@@ -128,7 +128,8 @@ export function InspectionFormFields({
             <input
               aria-invalid={Boolean(errors[field])}
               aria-label={label}
-              inputMode="decimal"
+              inputMode="text"
+              placeholder="e.g. 0.5 or NA"
               value={state[field]}
               onChange={set(field)}
             />
