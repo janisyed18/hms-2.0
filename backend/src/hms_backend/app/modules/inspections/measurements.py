@@ -18,7 +18,7 @@ Version 1 (``schema_version: 1``):
 ``test_duration_minutes``
     1, 5 or 10. ``PressureTestResult.hold_time_seconds`` is this times 60.
 ``ohms_end_a`` / ``ohms_end_b`` / ``ohms_total``
-    Resistance readings as entered.
+    Non-negative numeric readings or short alphanumeric codes such as NA or N/A.
 ``conditions``
     Pass or fail for each physical-condition check in :data:`CONDITION_LABELS`.
     ``PASS`` means no defect was found.
@@ -37,7 +37,7 @@ returned as stored, apart from ``required_pressure_kpa`` becoming
 
 from __future__ import annotations
 
-import math
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -52,6 +52,8 @@ PASS_FAIL = ("PASS", "FAIL")
 MAX_NOTES_LENGTH = 2000
 MAX_PRESSURE_KPA = 10_000_000
 MAX_OHMS = 1_000_000
+MAX_OHMS_CODE_LENGTH = 32
+_OHMS_CODE = re.compile(r"(?:(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]+|[Nn]/[Aa])")
 
 # The customer's seven condition questions. A ``PASS`` answers "no" to the question.
 CONDITION_LABELS: dict[str, str] = {
@@ -111,15 +113,22 @@ def _pressure(name: str, value: object, *, nullable: bool = False) -> int | None
     return value
 
 
-def _ohms(name: str, value: object) -> int | float:
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, int | float)
-        or not math.isfinite(value)
-        or not 0 <= value <= MAX_OHMS
+def _ohms(name: str, value: object) -> int | float | str:
+    if isinstance(value, str):
+        code = value.strip()
+        if len(code) <= MAX_OHMS_CODE_LENGTH and _OHMS_CODE.fullmatch(code):
+            return code
+    elif (
+        not isinstance(value, bool)
+        and isinstance(value, int | float)
+        and 0 <= value <= MAX_OHMS
     ):
-        raise MeasurementsError(f"{name} must be a number between 0 and {MAX_OHMS}")
-    return value
+        return value
+    raise MeasurementsError(
+        f"{name} must be a number between 0 and {MAX_OHMS}, "
+        f"or an alphanumeric code of at most {MAX_OHMS_CODE_LENGTH} characters, "
+        "such as NA or N/A"
+    )
 
 
 def validate_inspection_result(value: str | None) -> str | None:

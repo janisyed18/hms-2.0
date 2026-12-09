@@ -153,6 +153,9 @@ export function stateFromSaved(
 
 const wholeNumber = /^\d+$/;
 const decimal = /^\d+(\.\d+)?$/;
+const ohmsCode = /^(?:(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]+|[Nn]\/[Aa])$/;
+const maxOhms = 1_000_000;
+const maxOhmsCodeLength = 32;
 
 function positiveWhole(value: string): number | null {
   const trimmed = value.trim();
@@ -161,11 +164,13 @@ function positiveWhole(value: string): number | null {
   return parsed > 0 && parsed <= 10_000_000 ? parsed : null;
 }
 
-function nonNegative(value: string): number | null {
+function resistanceValue(value: string): number | string | null {
   const trimmed = value.trim();
-  if (!decimal.test(trimmed)) return null;
-  const parsed = Number(trimmed);
-  return parsed >= 0 && parsed <= 1_000_000 ? parsed : null;
+  if (decimal.test(trimmed)) {
+    const parsed = Number(trimmed);
+    return parsed <= maxOhms ? parsed : null;
+  }
+  return trimmed.length <= maxOhmsCodeLength && ohmsCode.test(trimmed) ? trimmed : null;
 }
 
 export function isPressureOverridden(state: InspectionFormState): boolean {
@@ -187,13 +192,9 @@ export function fieldErrors(state: InspectionFormState): Partial<Record<string, 
   if (state.testPressureKpa.trim() && positiveWhole(state.testPressureKpa) === null) {
     errors.testPressureKpa = "Enter a whole number of kPa greater than 0.";
   }
-  for (const [field, label] of [
-    ["ohmsEndA", "Ohms end A"],
-    ["ohmsEndB", "Ohms end B"],
-    ["ohmsTotal", "Ohms total"]
-  ] as const) {
-    if (state[field].trim() && nonNegative(state[field]) === null) {
-      errors[field] = `${label} must be a number, 0 or more.`;
+  for (const field of ["ohmsEndA", "ohmsEndB", "ohmsTotal"] as const) {
+    if (state[field].trim() && resistanceValue(state[field]) === null) {
+      errors[field] = `Enter a number from 0 to 1,000,000 or a short code such as NA or N/A.`;
     }
   }
   if (state.notes.length > MAX_NOTES_LENGTH) {
@@ -222,7 +223,7 @@ export function submitGaps(state: InspectionFormState): string[] {
     ["ohmsEndB", "Ohms end B"],
     ["ohmsTotal", "Ohms total"]
   ] as const) {
-    if (nonNegative(state[field]) === null) gaps.push(label);
+    if (resistanceValue(state[field]) === null) gaps.push(label);
   }
   for (const { key, label } of CONDITION_CHECKS) {
     if (state.conditions[key] === "") gaps.push(label.replace(/\?$/, ""));
@@ -252,7 +253,7 @@ export function buildValues(state: InspectionFormState): BuiltValues | null {
     ["ohmsEndB", "ohms_end_b"],
     ["ohmsTotal", "ohms_total"]
   ] as const) {
-    const value = nonNegative(state[field]);
+    const value = resistanceValue(state[field]);
     if (value !== null) measurements[key] = value;
   }
   if (answered.length > 0) {
