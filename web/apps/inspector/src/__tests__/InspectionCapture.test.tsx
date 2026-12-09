@@ -89,6 +89,24 @@ describe("inspection capture (inspector)", () => {
     expect(button("Submit")).toBeDisabled();
   });
 
+  it.each(["PLATE-0891", null])("shows the actual synced tag %s or an explicit missing placeholder", async (tag) => {
+    const user = userEvent.setup();
+    const bootstrap = {
+      ...mockBootstrapResponse,
+      records: mockBootstrapResponse.records.map((record) =>
+        record.entity === "Asset" && record.entity_id === "asset-0891"
+          ? { ...record, payload: { ...record.payload, tag } }
+          : record
+      )
+    };
+    vi.stubGlobal("fetch", bootstrapOnly(bootstrap));
+    render(<App initialAccessToken="test-access-token" />);
+    await open(user, "HOS-2024-0891");
+
+    expect(field("Asset tag")).toHaveValue(tag ?? "");
+    expect(field("Asset tag")).toHaveAttribute("placeholder", "Not set");
+  });
+
   it("invents no pressure for a product without a rating", async () => {
     const user = userEvent.setup();
     render(<App initialAccessToken="test-access-token" />);

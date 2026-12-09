@@ -31,13 +31,14 @@ interface AssetFormProps {
 }
 
 /** Form order of the required fields, for focusing the first one that needs attention. */
-const REQUIRED_ORDER = ["customerId", "locationId", "assetNumber", "productId"];
+const REQUIRED_ORDER = ["customerId", "locationId", "assetNumber", "productId", "tag"];
 
 const FIELD_LABELS: Record<string, string> = {
   customerId: "Customer",
   locationId: "Location",
   assetNumber: "Asset Number",
-  productId: "Product"
+  productId: "Product",
+  tag: "Asset Tag"
 };
 
 /** Backend request fields to this form's fields, so a server rejection lands on the right input. */
@@ -46,7 +47,8 @@ const FIELD_MAP: Record<string, string> = {
   location_id: "locationId",
   asset_name: "assetName",
   customer_serial_no: "serialNumber",
-  product_id: "productId"
+  product_id: "productId",
+  tag: "tag"
 };
 
 const blankEnd: AssetEndValues = {
@@ -71,6 +73,7 @@ export function AssetForm({
   const [assetNumber, setAssetNumber] = useState("");
   const [generateAssetNumber, setGenerateAssetNumber] = useState(true);
   const [serialNumber, setSerialNumber] = useState("");
+  const [tag, setTag] = useState("");
   const [notes, setNotes] = useState("");
   const [purchaseOrderNumber, setPurchaseOrderNumber] = useState("");
   const [customerId, setCustomerId] = useState("");
@@ -91,7 +94,7 @@ export function AssetForm({
   const submitLock = useRef(false);
   const focusAfterRender = useFocusAfterRender();
   const { dirty, markClean, touch } = useDirtyTracker(JSON.stringify([
-    customerId, locationId, assetName, assetNumber, generateAssetNumber, serialNumber, notes, purchaseOrderNumber, installationDate, graveDate,
+    customerId, locationId, assetName, assetNumber, generateAssetNumber, serialNumber, tag, notes, purchaseOrderNumber, installationDate, graveDate,
     nextInspectionDate, lengthM, productId, materialId, nominalBoreId, aEnd, bEnd
   ]));
   useEffect(() => { dirtyRef.current = dirty; });
@@ -122,6 +125,7 @@ export function AssetForm({
     setAssetNumber(isCopy ? "" : asset?.assetNumber ?? "");
     setGenerateAssetNumber(isCopy || !asset);
     setSerialNumber(asset?.customerSerialNo ?? "");
+    setTag(isCopy ? "" : asset?.tag ?? "");
     setNotes(asset?.notes ?? asset?.description ?? "");
     setPurchaseOrderNumber(asset?.purchaseOrderNumber ?? "");
     setCustomerId(asset?.customer.id ?? "");
@@ -217,6 +221,8 @@ export function AssetForm({
     submitLock.current = true;
     setSubmitting(true);
     try {
+      const normalizedTag = tag.trim() || null;
+      const originalTag = isCopy ? null : asset?.tag?.trim() || null;
       await onSubmit({
         customerId,
         locationId: locationId || null,
@@ -225,6 +231,7 @@ export function AssetForm({
         generateAssetNumber,
         assetName: assetName.trim(),
         serialNumber: serialNumber.trim(),
+        ...(normalizedTag !== originalTag ? { tag: normalizedTag } : {}),
         notes: notes.trim(),
         purchaseOrderNumber: purchaseOrderNumber.trim(),
         installationDate: installationDate || null,
@@ -334,6 +341,9 @@ export function AssetForm({
             </Field>
             <Field label="Serial Number" name="serialNumber">
               {(props) => <input {...props} aria-label="Serial Number" value={serialNumber} onChange={(event) => { setSerialNumber(event.target.value); clearError("serialNumber"); }} />}
+            </Field>
+            <Field error={errors.tag} label="Asset Tag" name="tag">
+              {(props) => <input {...props} aria-label="Asset Tag" maxLength={120} placeholder="Not set" value={tag} onChange={(event) => { setTag(event.target.value); clearError("tag"); }} />}
             </Field>
             <Field label="Purchase Order Number" name="purchaseOrderNumber">
               {(props) => <input {...props} aria-label="Purchase Order Number" value={purchaseOrderNumber} onChange={(event) => setPurchaseOrderNumber(event.target.value)} />}
