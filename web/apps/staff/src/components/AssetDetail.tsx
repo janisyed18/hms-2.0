@@ -127,6 +127,10 @@ export function AssetDetail({ asset, canWrite, onBack, onCopy, onEdit, canOpenWo
             <dd>{asset.assetNumber}</dd>
           </div>
           <div>
+            <dt>Asset tag</dt>
+            <dd>{asset.tag?.trim() || "Not set"}</dd>
+          </div>
+          <div>
             <dt>Serial number</dt>
             <dd>{orDash(asset.customerSerialNo)}</dd>
           </div>

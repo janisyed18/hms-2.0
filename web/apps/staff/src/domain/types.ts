@@ -661,6 +661,8 @@ export interface AssetFormValues {
   assetNumber?: string;
   generateAssetNumber?: boolean;
   serialNumber: string;
+  /** Omit to leave unchanged; null explicitly clears the physical tag. */
+  tag?: string | null;
   notes: string;
   purchaseOrderNumber: string;
   installationDate: string | null;
