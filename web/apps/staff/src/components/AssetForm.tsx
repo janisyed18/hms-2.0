@@ -382,7 +382,7 @@ export function AssetForm({
               label="Nominal Bore"
               name="nominalBore"
             >
-              {(props) => <input {...props} readOnly type="text" value={nominalBore?.name ?? "Not specified"} />}
+              {(props) => <input {...props} aria-label="Nominal Bore" readOnly type="text" value={nominalBore?.name ?? "Not specified"} />}
             </Field>
           </FormGrid>
         </FormSection>
