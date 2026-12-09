@@ -31,13 +31,14 @@ interface AssetFormProps {
 }
 
 /** Form order of the required fields, for focusing the first one that needs attention. */
-const REQUIRED_ORDER = ["customerId", "locationId", "assetNumber", "productId"];
+const REQUIRED_ORDER = ["customerId", "locationId", "assetNumber", "productId", "tag"];
 
 const FIELD_LABELS: Record<string, string> = {
   customerId: "Customer",
   locationId: "Location",
   assetNumber: "Asset Number",
-  productId: "Product"
+  productId: "Product",
+  tag: "Asset Tag"
 };
 
 /** Backend request fields to this form's fields, so a server rejection lands on the right input. */
@@ -46,7 +47,8 @@ const FIELD_MAP: Record<string, string> = {
   location_id: "locationId",
   asset_name: "assetName",
   customer_serial_no: "serialNumber",
-  product_id: "productId"
+  product_id: "productId",
+  tag: "tag"
 };
 
 const blankEnd: AssetEndValues = {
@@ -71,6 +73,7 @@ export function AssetForm({
   const [assetNumber, setAssetNumber] = useState("");
   const [generateAssetNumber, setGenerateAssetNumber] = useState(true);
   const [serialNumber, setSerialNumber] = useState("");
+  const [tag, setTag] = useState("");
   const [notes, setNotes] = useState("");
   const [purchaseOrderNumber, setPurchaseOrderNumber] = useState("");
   const [customerId, setCustomerId] = useState("");
@@ -81,18 +84,19 @@ export function AssetForm({
   const [nextInspectionDate, setNextInspectionDate] = useState("");
   const [lengthM, setLengthM] = useState("");
   const [materialId, setMaterialId] = useState("");
-  const [nominalBoreId, setNominalBoreId] = useState("");
   const [aEnd, setAEnd] = useState<AssetEndValues>(blankEnd);
   const [bEnd, setBEnd] = useState<AssetEndValues>(blankEnd);
+  // Match the API's pressure-rating lookup: End A first, then End B if A is not set.
+  const nominalBore = aEnd.nominalBore ?? bEnd.nominalBore;
   const [isSubmitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const { errors, setErrors, clearError, clearAll } = useFormErrors();
   const formRef = useRef<HTMLFormElement>(null);
   const submitLock = useRef(false);
   const focusAfterRender = useFocusAfterRender();
-  const { dirty, markClean, touch } = useDirtyTracker(JSON.stringify([
+  const { dirty, markClean, touch } = useDirtyTracker(JSON.stringify([tag,
     customerId, locationId, assetName, assetNumber, generateAssetNumber, serialNumber, notes, purchaseOrderNumber, installationDate, graveDate,
-    nextInspectionDate, lengthM, productId, materialId, nominalBoreId, aEnd, bEnd
+    nextInspectionDate, lengthM, productId, materialId, aEnd, bEnd
   ]));
   useEffect(() => { dirtyRef.current = dirty; });
 
@@ -122,6 +126,7 @@ export function AssetForm({
     setAssetNumber(isCopy ? "" : asset?.assetNumber ?? "");
     setGenerateAssetNumber(isCopy || !asset);
     setSerialNumber(asset?.customerSerialNo ?? "");
+    setTag(isCopy ? "" : asset?.tag ?? "");
     setNotes(asset?.notes ?? asset?.description ?? "");
     setPurchaseOrderNumber(asset?.purchaseOrderNumber ?? "");
     setCustomerId(asset?.customer.id ?? "");
@@ -132,7 +137,6 @@ export function AssetForm({
     setNextInspectionDate(asset?.nextRetestDueAt ?? "");
     setLengthM(asset?.lengthM ?? "");
     setMaterialId(asset?.aEnd.material?.id ?? asset?.bEnd.material?.id ?? "");
-    setNominalBoreId(asset?.aEnd.nominalBore?.id ?? asset?.bEnd.nominalBore?.id ?? "");
     setAEnd(asset?.aEnd ?? blankEnd);
     setBEnd(asset?.bEnd ?? blankEnd);
     installationTouched.current = false;
@@ -217,6 +221,8 @@ export function AssetForm({
     submitLock.current = true;
     setSubmitting(true);
     try {
+      const normalizedTag = tag.trim() || null;
+      const originalTag = isCopy ? null : asset?.tag?.trim() || null;
       await onSubmit({
         customerId,
         locationId: locationId || null,
@@ -225,6 +231,7 @@ export function AssetForm({
         generateAssetNumber,
         assetName: assetName.trim(),
         serialNumber: serialNumber.trim(),
+        ...(normalizedTag !== originalTag ? { tag: normalizedTag } : {}),
         notes: notes.trim(),
         purchaseOrderNumber: purchaseOrderNumber.trim(),
         installationDate: installationDate || null,
@@ -335,6 +342,9 @@ export function AssetForm({
             <Field label="Serial Number" name="serialNumber">
               {(props) => <input {...props} aria-label="Serial Number" value={serialNumber} onChange={(event) => { setSerialNumber(event.target.value); clearError("serialNumber"); }} />}
             </Field>
+            <Field error={errors.tag} label="Asset Tag" name="tag">
+              {(props) => <input {...props} aria-label="Asset Tag" maxLength={120} placeholder="Not set" value={tag} onChange={(event) => { setTag(event.target.value); clearError("tag"); }} />}
+            </Field>
             <Field label="Purchase Order Number" name="purchaseOrderNumber">
               {(props) => <input {...props} aria-label="Purchase Order Number" value={purchaseOrderNumber} onChange={(event) => setPurchaseOrderNumber(event.target.value)} />}
             </Field>
@@ -376,6 +386,13 @@ export function AssetForm({
             </Field>
             <Field label="Length (m)" name="lengthM">
               {(props) => <input {...props} aria-label="Length (m)" min="0" step="0.001" type="number" value={lengthM} onChange={(event) => setLengthM(event.target.value)} />}
+            </Field>
+            <Field
+              hint="Uses Size (A) when set, otherwise Size (B)."
+              label="Nominal Bore"
+              name="nominalBore"
+            >
+              {(props) => <input {...props} aria-label="Nominal Bore" readOnly type="text" value={nominalBore?.name ?? "Not specified"} />}
             </Field>
           </FormGrid>
         </FormSection>

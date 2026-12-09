@@ -77,7 +77,14 @@ async def test_booked_inspector_report_is_reviewable_and_certifiable_by_hms_admi
         assert inspection is not None and inspection.status == "DRAFT"
         inspection_id, version = inspection.id, inspection.version
 
-    measurement = pressure_test(complete(notes="Witnessed test; no leaks."))
+    measurement = pressure_test(
+        complete(
+            notes="Witnessed test; no leaks.",
+            ohms_end_a="NA",
+            ohms_end_b=0.2,
+            ohms_total="N/A",
+        )
+    )
     async with api_client(session_factory, INSPECTOR) as inspector:
         context = await work_context(inspector)
         (submission,) = await push_as(

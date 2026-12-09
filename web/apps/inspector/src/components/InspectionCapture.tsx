@@ -151,6 +151,7 @@ export function InspectionCapture({
                 <span>Asset tag</span>
                 <input
                   aria-label="Asset tag"
+                  placeholder="Not set"
                   onChange={(event) => setTag(event.target.value)}
                   value={tag}
                 />

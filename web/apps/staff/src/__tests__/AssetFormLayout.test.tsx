@@ -39,12 +39,42 @@ describe("Asset form layout", () => {
     const panel = await screen.findByRole("group", { name: `End ${end}` });
     const labels = within(panel).getAllByRole("combobox").map((field) => field.getAttribute("aria-label"));
     expect(labels).toEqual([
-      `Material (${end})`, `Nominal Bore (${end})`, `Coupling (${end})`, `Add-ons (${end})`, `Attach Methods (${end})`
+      `Material (${end})`, `Size (${end})`, `Coupling (${end})`, `Add-ons (${end})`, `Attach Methods (${end})`
     ]);
   });
 });
 
-describe("End A and End B stay independent", () => {
+describe("Nominal Bore and the independent end sizes", () => {
+  it("shows the configured bore under Product and falls back to Size (B) when Size (A) is clear", async () => {
+    const user = userEvent.setup();
+    const bores = [{ id: "b1", name: "38 mm", code: "38" }, { id: "b2", name: "50 mm", code: "50" }];
+    render(
+      <AssetForm
+        asset={null}
+        configurationOptions={{ ...options, nominalBores: bores }}
+        open
+        onClose={vi.fn()}
+        onSubmit={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+    const productSection = await screen.findByRole("region", { name: "Product and configuration" });
+    const nominal = within(productSection).getByRole("textbox", { name: "Nominal Bore" });
+    const sizeA = screen.getByRole("combobox", { name: "Size (A)" });
+    const sizeB = screen.getByRole("combobox", { name: "Size (B)" });
+
+    expect(nominal).toHaveAttribute("readonly");
+    expect(nominal).toHaveValue("Not specified");
+    await user.selectOptions(sizeA, "b1");
+    expect(nominal).toHaveValue("38 mm");
+    await user.selectOptions(sizeB, "b2");
+    expect(nominal).toHaveValue("38 mm");
+    expect(sizeB).toHaveValue("b2");
+    await user.selectOptions(sizeA, "");
+    expect(nominal).toHaveValue("50 mm");
+    await user.selectOptions(sizeB, "");
+    expect(nominal).toHaveValue("Not specified");
+  });
+
   it("changing one end's selections never changes the other", async () => {
     const user = userEvent.setup();
     const material = { id: "m1", name: "Rubber", code: "RUB" };
@@ -61,11 +91,11 @@ describe("End A and End B stay independent", () => {
     const endA = await screen.findByRole("group", { name: "End A" });
     const endB = screen.getByRole("group", { name: "End B" });
     await user.selectOptions(within(endA).getByLabelText("Material (A)"), "m1");
-    await user.selectOptions(within(endB).getByLabelText("Nominal Bore (B)"), "b1");
+    await user.selectOptions(within(endB).getByLabelText("Size (B)"), "b1");
 
     expect(within(endA).getByLabelText("Material (A)")).toHaveValue("m1");
-    expect(within(endA).getByLabelText("Nominal Bore (A)")).toHaveValue("");
+    expect(within(endA).getByLabelText("Size (A)")).toHaveValue("");
     expect(within(endB).getByLabelText("Material (B)")).toHaveValue("");
-    expect(within(endB).getByLabelText("Nominal Bore (B)")).toHaveValue("b1");
+    expect(within(endB).getByLabelText("Size (B)")).toHaveValue("b1");
   });
 });

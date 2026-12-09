@@ -1631,6 +1631,7 @@ function assetPayload(values: AssetFormValues, mode: "create" | "update" = "crea
       : {}),
     asset_name: values.assetName || null,
     serial_number: values.serialNumber || null,
+    ...(values.tag !== undefined ? { tag: values.tag?.trim() || null } : {}),
     notes: values.notes,
     purchase_order_number: values.purchaseOrderNumber || null,
     installation_date: values.installationDate,

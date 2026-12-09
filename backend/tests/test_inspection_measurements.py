@@ -78,10 +78,15 @@ def test_other_durations_are_rejected(minutes: object) -> None:
 
 
 @pytest.mark.parametrize("field", ["ohms_end_a", "ohms_end_b", "ohms_total"])
-def test_resistance_readings_are_non_negative_finite_numbers(field: str) -> None:
+def test_resistance_readings_accept_numbers_and_bounded_codes(field: str) -> None:
     assert normalize_measurements({"schema_version": 1, field: 0})[field] == 0  # type: ignore[index]
     assert normalize_measurements({"schema_version": 1, field: 12.5})[field] == 12.5  # type: ignore[index]
-    for bad in (-0.1, "0.1", float("inf"), float("nan"), True, 1_000_001):
+    for code in ("NA", "N/A", "OL1", "1OL", "A" * 32):
+        assert normalize_measurements({field: f" {code} "}) == {field: code}
+    for bad in (
+        -0.1, "0.1", float("inf"), float("nan"), True, 1_000_001, 10**400,
+        "", "  ", "A" * 33, "123", "AB/CD", "-1", "<NA>", ["NA"], None,
+    ):
         with pytest.raises(MeasurementsError):
             normalize_measurements({"schema_version": 1, field: bad})
 
