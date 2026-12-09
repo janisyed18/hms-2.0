@@ -93,8 +93,8 @@ export function AssetForm({
   const formRef = useRef<HTMLFormElement>(null);
   const submitLock = useRef(false);
   const focusAfterRender = useFocusAfterRender();
-  const { dirty, markClean, touch } = useDirtyTracker(JSON.stringify([
-    customerId, locationId, assetName, assetNumber, generateAssetNumber, serialNumber, tag, notes, purchaseOrderNumber, installationDate, graveDate,
+  const { dirty, markClean, touch } = useDirtyTracker(JSON.stringify([tag,
+    customerId, locationId, assetName, assetNumber, generateAssetNumber, serialNumber, notes, purchaseOrderNumber, installationDate, graveDate,
     nextInspectionDate, lengthM, productId, materialId, nominalBoreId, aEnd, bEnd
   ]));
   useEffect(() => { dirtyRef.current = dirty; });
