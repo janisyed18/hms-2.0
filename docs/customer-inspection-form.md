@@ -10,7 +10,7 @@ in the offline inspector app, and are read, read-only, by reviewers.
 | Test Pressure | `pressure_test_results.applied_pressure_kpa` | Defaults to the product's rated test pressure for the hose's nominal bore; overridable. |
 | Working Pressure | `measurements.working_pressure_kpa` | Defaults to the product's rated working pressure for the bore; overridable. The rating used is stored beside it (`rated_working_pressure_kpa`, `rated_test_pressure_kpa`, `null` if the product has none), so an override is visible later. |
 | Test Time (1 / 5 / 10 min) | `measurements.test_duration_minutes`; `hold_time_seconds` = minutes x 60 | The API rejects a mismatch. |
-| Ohms End A / End B / Total | `measurements.ohms_end_a`, `ohms_end_b`, `ohms_total` | Numbers as entered, 0 or more. |
+| Ohms End A / End B / Total | `measurements.ohms_end_a`, `ohms_end_b`, `ohms_total` | Numbers from 0 to 1,000,000 or alphanumeric codes up to 32 characters, including NA and N/A. Blank readings still block submission. |
 | The seven condition checks (Pass / Fail) | `measurements.conditions` | Keys below. A Pass means no defect was found. "Pass all" is a button the user presses; nothing is passed by default. |
 | Certificate Result: Pass / Fail | `measurements.certificate_result` | What the certificate prints (it no longer prints the instruction). A `FAIL` also raises the failed-inspection alert on approval. |
 | Notes | `measurements.notes` | Up to 2000 characters. |

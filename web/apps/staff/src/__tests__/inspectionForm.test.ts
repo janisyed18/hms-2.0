@@ -146,6 +146,18 @@ describe("serialising the form", () => {
     expect(stateFromInspection(recordFrom(state), null)).toEqual(state);
   });
 
+  it("preserves resistance codes on review without changing numeric readings", () => {
+    const state = filled({ ohmsEndA: " NA ", ohmsEndB: "OL1", ohmsTotal: "0.5" });
+    expect(submitGaps(state)).toEqual([]);
+    const record = recordFrom(state);
+    expect(record.pressureTest?.measurements).toMatchObject({
+      ohms_end_a: "NA", ohms_end_b: "OL1", ohms_total: 0.5
+    });
+    expect(stateFromInspection(record, null)).toMatchObject({
+      ohmsEndA: "NA", ohmsEndB: "OL1", ohmsTotal: "0.5"
+    });
+  });
+
   it("keeps an override visible after reload even if the product rating changes", () => {
     const state = filled({ testPressureKpa: "2400" });
     const reloaded = stateFromInspection(recordFrom(state), { workingPressureKpa: 1, testPressureKpa: 2 });
@@ -183,7 +195,9 @@ describe("what must be filled in", () => {
       ohmsEndA: expect.any(String),
       testPressureKpa: expect.any(String)
     });
-    expect(buildValues({ ...filled(), ohmsEndA: "-1" })).toBeNull();
+    for (const bad of ["-1", "1000001", "A".repeat(33), "A/B", "<NA>"]) {
+      expect(buildValues(filled({ ohmsEndA: bad }))).toBeNull();
+    }
     expect(fieldErrors({ ...filled(), notes: "x".repeat(2001) }).notes).toBeDefined();
     expect(fieldErrors(filled())).toEqual({});
   });
