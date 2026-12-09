@@ -81,9 +81,10 @@ export function AssetForm({
   const [nextInspectionDate, setNextInspectionDate] = useState("");
   const [lengthM, setLengthM] = useState("");
   const [materialId, setMaterialId] = useState("");
-  const [nominalBoreId, setNominalBoreId] = useState("");
   const [aEnd, setAEnd] = useState<AssetEndValues>(blankEnd);
   const [bEnd, setBEnd] = useState<AssetEndValues>(blankEnd);
+  // Match the API's pressure-rating lookup: End A first, then End B if A is not set.
+  const nominalBore = aEnd.nominalBore ?? bEnd.nominalBore;
   const [isSubmitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const { errors, setErrors, clearError, clearAll } = useFormErrors();
@@ -92,7 +93,7 @@ export function AssetForm({
   const focusAfterRender = useFocusAfterRender();
   const { dirty, markClean, touch } = useDirtyTracker(JSON.stringify([
     customerId, locationId, assetName, assetNumber, generateAssetNumber, serialNumber, notes, purchaseOrderNumber, installationDate, graveDate,
-    nextInspectionDate, lengthM, productId, materialId, nominalBoreId, aEnd, bEnd
+    nextInspectionDate, lengthM, productId, materialId, aEnd, bEnd
   ]));
   useEffect(() => { dirtyRef.current = dirty; });
 
@@ -132,7 +133,6 @@ export function AssetForm({
     setNextInspectionDate(asset?.nextRetestDueAt ?? "");
     setLengthM(asset?.lengthM ?? "");
     setMaterialId(asset?.aEnd.material?.id ?? asset?.bEnd.material?.id ?? "");
-    setNominalBoreId(asset?.aEnd.nominalBore?.id ?? asset?.bEnd.nominalBore?.id ?? "");
     setAEnd(asset?.aEnd ?? blankEnd);
     setBEnd(asset?.bEnd ?? blankEnd);
     installationTouched.current = false;
@@ -376,6 +376,13 @@ export function AssetForm({
             </Field>
             <Field label="Length (m)" name="lengthM">
               {(props) => <input {...props} aria-label="Length (m)" min="0" step="0.001" type="number" value={lengthM} onChange={(event) => setLengthM(event.target.value)} />}
+            </Field>
+            <Field
+              hint="Uses Size (A) when set, otherwise Size (B)."
+              label="Nominal Bore"
+              name="nominalBore"
+            >
+              {(props) => <input {...props} aria-label="Nominal Bore" readOnly type="text" value={nominalBore?.name ?? "Not specified"} />}
             </Field>
           </FormGrid>
         </FormSection>
