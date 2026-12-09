@@ -39,8 +39,8 @@ export function AssetEndEditor({
         </select>
       </label>
       <label>
-        <span>Nominal Bore ({label})</span>
-        <select aria-label={`Nominal Bore (${label})`} value={values.nominalBore?.id ?? ""} onChange={(event) => onChange({ ...values, nominalBore: updateSelection(nominalBores, event.target.value) })}>
+        <span>Size ({label})</span>
+        <select aria-label={`Size (${label})`} value={values.nominalBore?.id ?? ""} onChange={(event) => onChange({ ...values, nominalBore: updateSelection(nominalBores, event.target.value) })}>
           <option value="">Not specified</option>
           {nominalBores.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
         </select>
