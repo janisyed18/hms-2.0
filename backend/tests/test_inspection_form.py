@@ -601,12 +601,87 @@ async def test_an_asset_reports_the_product_rating_for_its_own_bore(
 
 
 @pytest.mark.asyncio
+async def test_hose_nominal_bore_is_stored_without_changing_fitting_sizes(
+    session_factory: async_sessionmaker[AsyncSession],  # noqa: F811
+    seeded_sync_session: dict[str, str],  # noqa: F811
+) -> None:
+    from hms_backend.app.modules.products.models import ProductPressureRating
+    from hms_backend.app.modules.reference.models import NominalBore
+
+    async with session_factory() as session:
+        bore_a = NominalBore(code="A2", label="2 inch")
+        bore_b = NominalBore(code="B4", label="4 inch")
+        hose_bore = NominalBore(code="H3", label="3 inch")
+        session.add_all([bore_a, bore_b, hose_bore])
+        await session.flush()
+        a, b, hose = bore_a.id, bore_b.id, hose_bore.id
+        session.add_all(
+            [
+                ProductPressureRating(
+                    product_id=seeded_sync_session["product_id"],
+                    nominal_bore_id=bore,
+                    working_pressure_kpa=working,
+                    test_pressure_kpa=test,
+                )
+                for bore, working, test in [(a, 1500, 2250), (hose, 1200, 1800)]
+            ]
+        )
+        await session.commit()
+
+    admin = Principal(
+        user_id="admin-1", roles=frozenset({Role.HMS_ADMIN}), customer_ids=frozenset()
+    )
+    async with api_client(session_factory, admin) as client:
+        seeded = await client.get(
+            f"/api/v1/assets/{seeded_sync_session['vopak_asset_id']}"
+        )
+        assert seeded.status_code == 200
+        created = await client.post(
+            "/api/v1/assets",
+            json={
+                "customer_id": seeded.json()["customer"]["id"],
+                "location_id": seeded.json()["location"]["id"],
+                "product_id": seeded_sync_session["product_id"],
+                "hose_nominal_bore_id": hose,
+                "a_end": {"nominal_bore_id": a},
+                "b_end": {"nominal_bore_id": b},
+            },
+        )
+        assert created.status_code == 201, created.text
+        url = f"/api/v1/assets/{created.json()['id']}"
+        saved = await client.get(url)
+        assert saved.status_code == 200
+        assert saved.json()["hose_nominal_bore"]["id"] == hose
+        assert saved.json()["a_end"]["nominal_bore"]["id"] == a
+        assert saved.json()["b_end"]["nominal_bore"]["id"] == b
+        assert saved.json()["pressure_rating"]["test_pressure_kpa"] == 1800
+
+        unknown = await client.patch(url, json={"hose_nominal_bore_id": "not-a-bore"})
+        assert unknown.status_code == 400, unknown.text
+        unrated = await client.patch(url, json={"hose_nominal_bore_id": b})
+        assert unrated.status_code == 200, unrated.text
+        assert unrated.json()["pressure_rating"] is None
+        unrelated = await client.patch(url, json={"asset_name": "Renamed hose"})
+        assert unrelated.status_code == 200, unrelated.text
+        assert unrelated.json()["hose_nominal_bore"]["id"] == b
+
+        cleared = await client.patch(url, json={"hose_nominal_bore_id": None})
+        assert cleared.status_code == 200, cleared.text
+        assert cleared.json()["hose_nominal_bore"] is None
+        assert cleared.json()["a_end"]["nominal_bore"]["id"] == a
+        assert cleared.json()["b_end"]["nominal_bore"]["id"] == b
+        assert cleared.json()["pressure_rating"]["test_pressure_kpa"] == 2250
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("explicit", [False, True])
 async def test_the_offline_inspector_receives_the_rating_inside_the_asset_record(
     session_factory: async_sessionmaker[AsyncSession],  # noqa: F811
     seeded_sync_session: dict[str, str],  # noqa: F811
     assigned_inspector_booking: str,  # noqa: F811
+    explicit: bool,
 ) -> None:
-    from hms_backend.app.modules.assets.models import AssetEndConfiguration
+    from hms_backend.app.modules.assets.models import Asset, AssetEndConfiguration
     from hms_backend.app.modules.products.models import ProductPressureRating
     from hms_backend.app.modules.reference.models import NominalBore
 
@@ -629,6 +704,16 @@ async def test_the_offline_inspector_receives_the_rating_inside_the_asset_record
                 ),
             ]
         )
+        if explicit:
+            asset = await session.get(Asset, seeded_sync_session["vopak_asset_id"])
+            assert asset is not None
+            alternate_fitting = NominalBore(code="4IN", label="4 inch")
+            session.add(alternate_fitting)
+            await session.flush()
+            asset.hose_nominal_bore_id = bore.id
+            next(end for end in asset.ends if end.end == "B").nominal_bore_id = (
+                alternate_fitting.id
+            )
         await session.commit()
         bore_id = bore.id
 
@@ -640,7 +725,7 @@ async def test_the_offline_inspector_receives_the_rating_inside_the_asset_record
         if record["entity"] == "Asset"
         and record["entity_id"] == seeded_sync_session["vopak_asset_id"]
     )
-    # End B is used when end A has no bore recorded.
+    # Explicit hose bore wins; otherwise End B is used when End A has no bore.
     assert asset_record["payload"]["pressure_rating"] == {
         "nominal_bore_id": bore_id,
         "working_pressure_kpa": 1500,

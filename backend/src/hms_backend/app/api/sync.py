@@ -544,9 +544,8 @@ async def _get_sync_row(
 def _row_payload(row: SyncableRow) -> dict[str, Any]:
     payload = cast(dict[str, Any], normalise_for_json(row.to_audit_dict()))
     if isinstance(row, Asset):
-        # The offline inspector prefills the pressure form from the product rating, but
-        # the bore lives on the asset's ends, which are not synced. The server resolves
-        # it once, here.
+        # The offline inspector prefills from the product rating. Resolve it here,
+        # including the legacy fallback to fittings, which are not synced.
         rated = rated_pressures(row)
         payload["pressure_rating"] = (
             None

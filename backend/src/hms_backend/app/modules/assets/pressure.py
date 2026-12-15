@@ -8,12 +8,11 @@ from hms_backend.app.modules.assets.models import Asset
 def rated_pressures(asset: Asset) -> tuple[str, int, int] | None:
     """``(nominal_bore_id, working_kpa, test_kpa)`` for the hose's bore, or None.
 
-    The nominal bore is recorded on the asset's ends, not on the asset, and both ends
-    of a hose share one bore, so end A is used and end B only if A has none. None means
-    the product has no rating for that bore (or the asset has no bore), in which case a
-    caller must ask for the pressures rather than assume defaults.
+    A separately recorded hose bore takes precedence over the fittings. Legacy assets
+    use End A and then End B as before. When the selected hose bore has no rating,
+    return None rather than silently using a different bore's pressures.
     """
-    bore_id = next(
+    bore_id = asset.hose_nominal_bore_id or next(
         (
             end.nominal_bore_id
             for end in sorted(asset.ends, key=lambda configuration: configuration.end)

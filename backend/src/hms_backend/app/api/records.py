@@ -1543,7 +1543,11 @@ async def create_asset(
     description = (
         payload.description if payload.description is not None else payload.notes
     )
+    hose_nominal_bore = await _get_active_lookup_or_400(
+        session, NominalBore, payload.hose_nominal_bore_id, "Hose nominal bore"
+    )
     asset = Asset(
+        hose_nominal_bore=hose_nominal_bore,
         customer=customer,
         location=location,
         product=product,
@@ -4164,6 +4168,13 @@ async def update_asset(
             )
         asset.asset_number = requested_number
         await _advance_asset_number_counter(session, requested_number)
+    if (
+        "hose_nominal_bore_id" in updates
+        and payload.hose_nominal_bore_id != asset.hose_nominal_bore_id
+    ):
+        asset.hose_nominal_bore = await _get_active_lookup_or_400(
+            session, NominalBore, payload.hose_nominal_bore_id, "Hose nominal bore"
+        )
     if "asset_name" in updates:
         asset.asset_name = _clean_optional(payload.asset_name)
     if "customer_serial_no" in updates:
@@ -4511,6 +4522,7 @@ def _asset_statement() -> Select[tuple[Asset]]:
         selectinload(Asset.customer),
         selectinload(Asset.location),
         selectinload(Asset.product),
+        selectinload(Asset.hose_nominal_bore),
         selectinload(Asset.ends).selectinload(AssetEndConfiguration.nominal_bore),
         selectinload(Asset.ends).selectinload(AssetEndConfiguration.material),
         selectinload(Asset.ends).selectinload(AssetEndConfiguration.coupling),
@@ -6523,6 +6535,9 @@ def _asset_read(asset: Asset) -> AssetRead:
     }
     return AssetRead(
         id=asset.id,
+        hose_nominal_bore=_lookup_read(
+            asset.hose_nominal_bore, label_attribute="label"
+        ),
         asset_number=asset.asset_number,
         asset_name=asset.asset_name,
         customer_serial_no=asset.customer_serial_no,

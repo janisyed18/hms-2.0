@@ -46,7 +46,7 @@ function materialLabel(asset: AssetRecord) {
 }
 
 function boreLabel(asset: AssetRecord) {
-  return asset.aEnd.nominalBore?.name ?? asset.bEnd.nominalBore?.name ?? "—";
+  return asset.hoseNominalBore?.name ?? asset.aEnd.nominalBore?.name ?? asset.bEnd.nominalBore?.name ?? "—";
 }
 
 function historyDate(value: string | null) {

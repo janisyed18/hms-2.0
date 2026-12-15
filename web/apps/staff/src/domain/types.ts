@@ -628,6 +628,7 @@ export interface AssetRecord {
   retestSchedule: AssetRetestSummary | null;
   aEnd: AssetEndValues;
   bEnd: AssetEndValues;
+  hoseNominalBore?: RecordSummary | null;
   /** The product's rating for this hose's bore; null when it has none. */
   pressureRating?: { workingPressureKpa: number; testPressureKpa: number } | null;
   inspectionHistory: AssetInspectionHistoryRecord[];
@@ -670,7 +671,7 @@ export interface AssetFormValues {
   nextInspectionDate: string | null;
   lengthM: string | null;
   materialId?: string | null;
-  nominalBoreId?: string | null;
+  hoseNominalBoreId?: string | null;
   aEnd: AssetEndValues;
   bEnd: AssetEndValues;
 }

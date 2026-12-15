@@ -77,6 +77,11 @@ class Asset(SyncableMixin, Base):
         nullable=False,
         index=True,
     )
+    hose_nominal_bore_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("nominal_bores.id", name="fk_assets_hose_nominal_bore_id"),
+        nullable=True,
+    )
     asset_number: Mapped[str] = mapped_column(String(80), nullable=False, unique=True)
     asset_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     customer_serial_no: Mapped[str | None] = mapped_column(String(120), nullable=True)
@@ -103,6 +108,7 @@ class Asset(SyncableMixin, Base):
         lazy="selectin",
     )
     product: Mapped[Product] = relationship(lazy="selectin")
+    hose_nominal_bore: Mapped[NominalBore | None] = relationship(lazy="selectin")
     ends: Mapped[list[AssetEndConfiguration]] = relationship(
         back_populates="asset",
         cascade="all, delete-orphan",

@@ -31,13 +31,14 @@ interface AssetFormProps {
 }
 
 /** Form order of the required fields, for focusing the first one that needs attention. */
-const REQUIRED_ORDER = ["customerId", "locationId", "assetNumber", "productId", "tag"];
+const REQUIRED_ORDER = ["customerId", "locationId", "assetNumber", "productId", "hoseNominalBoreId", "tag"];
 
 const FIELD_LABELS: Record<string, string> = {
   customerId: "Customer",
   locationId: "Location",
   assetNumber: "Asset Number",
   productId: "Product",
+  hoseNominalBoreId: "Nominal Bore",
   tag: "Asset Tag"
 };
 
@@ -86,8 +87,10 @@ export function AssetForm({
   const [materialId, setMaterialId] = useState("");
   const [aEnd, setAEnd] = useState<AssetEndValues>(blankEnd);
   const [bEnd, setBEnd] = useState<AssetEndValues>(blankEnd);
-  // Match the API's pressure-rating lookup: End A first, then End B if A is not set.
-  const nominalBore = aEnd.nominalBore ?? bEnd.nominalBore;
+  const [hoseNominalBoreId, setHoseNominalBoreId] = useState("");
+  const legacyBore = aEnd.nominalBore ?? bEnd.nominalBore;
+  const storedBore = asset?.hoseNominalBore;
+  const storedBoreMissing = storedBore && !configurationOptions.nominalBores.some((bore) => bore.id === storedBore.id);
   const [isSubmitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const { errors, setErrors, clearError, clearAll } = useFormErrors();
@@ -96,7 +99,7 @@ export function AssetForm({
   const focusAfterRender = useFocusAfterRender();
   const { dirty, markClean, touch } = useDirtyTracker(JSON.stringify([tag,
     customerId, locationId, assetName, assetNumber, generateAssetNumber, serialNumber, notes, purchaseOrderNumber, installationDate, graveDate,
-    nextInspectionDate, lengthM, productId, materialId, aEnd, bEnd
+    nextInspectionDate, lengthM, productId, materialId, hoseNominalBoreId, aEnd, bEnd
   ]));
   useEffect(() => { dirtyRef.current = dirty; });
 
@@ -137,6 +140,7 @@ export function AssetForm({
     setNextInspectionDate(asset?.nextRetestDueAt ?? "");
     setLengthM(asset?.lengthM ?? "");
     setMaterialId(asset?.aEnd.material?.id ?? asset?.bEnd.material?.id ?? "");
+    setHoseNominalBoreId(asset?.hoseNominalBore?.id ?? "");
     setAEnd(asset?.aEnd ?? blankEnd);
     setBEnd(asset?.bEnd ?? blankEnd);
     installationTouched.current = false;
@@ -204,6 +208,9 @@ export function AssetForm({
     if (!locationId) found.locationId = "Select a location.";
     if (!generateAssetNumber && isBlank(assetNumber)) found.assetNumber = "Enter an asset number.";
     if (!productId) found.productId = "Select a product.";
+    if (isCopy && storedBoreMissing && hoseNominalBoreId === storedBore.id) {
+      found.hoseNominalBoreId = "Choose an active bore or clear the selection.";
+    }
     return found;
   }
 
@@ -238,6 +245,9 @@ export function AssetForm({
         graveDate: graveDate || null,
         nextInspectionDate: nextInspectionDate || null,
         lengthM: lengthM || null,
+        ...((isCopy ? Boolean(hoseNominalBoreId) : hoseNominalBoreId !== (storedBore?.id ?? ""))
+          ? { hoseNominalBoreId: hoseNominalBoreId || null }
+          : {}),
         aEnd,
         bEnd
       });
@@ -387,12 +397,14 @@ export function AssetForm({
             <Field label="Length (m)" name="lengthM">
               {(props) => <input {...props} aria-label="Length (m)" min="0" step="0.001" type="number" value={lengthM} onChange={(event) => setLengthM(event.target.value)} />}
             </Field>
-            <Field
-              hint="Uses Size (A) when set, otherwise Size (B)."
-              label="Nominal Bore"
-              name="nominalBore"
-            >
-              {(props) => <input {...props} aria-label="Nominal Bore" readOnly type="text" value={nominalBore?.name ?? "Not specified"} />}
+            <Field error={errors.hoseNominalBoreId} label="Nominal Bore" name="hoseNominalBoreId">
+              {(props) => (
+                <select {...props} aria-label="Nominal Bore" value={hoseNominalBoreId} onChange={(event) => { setHoseNominalBoreId(event.target.value); clearError("hoseNominalBoreId"); touch(); }}>
+                  <option value="">{legacyBore ? `${legacyBore.name} (from fitting)` : "Not specified"}</option>
+                  {storedBoreMissing && <option value={storedBore.id} disabled>{storedBore.name} (inactive)</option>}
+                  {configurationOptions.nominalBores.map((bore) => <option key={bore.id} value={bore.id}>{bore.name}</option>)}
+                </select>
+              )}
             </Field>
           </FormGrid>
         </FormSection>
