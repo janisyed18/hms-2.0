@@ -1,8 +1,9 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AssetForm } from "../components/AssetForm";
+import type { AssetRecord } from "../domain/types";
 import { lookups, resetLookups } from "../test/lookupClient";
 
 vi.mock("../api/hmsClient", async (original) => {
@@ -45,7 +46,7 @@ describe("Asset form layout", () => {
 });
 
 describe("Nominal Bore and the independent end sizes", () => {
-  it("shows the configured bore under Product and falls back to Size (B) when Size (A) is clear", async () => {
+  it("opens the hose bore selector, with no helper text, independently of End A/B", async () => {
     const user = userEvent.setup();
     const bores = [{ id: "b1", name: "38 mm", code: "38" }, { id: "b2", name: "50 mm", code: "50" }];
     render(
@@ -58,22 +59,51 @@ describe("Nominal Bore and the independent end sizes", () => {
       />
     );
     const productSection = await screen.findByRole("region", { name: "Product and configuration" });
-    const nominal = within(productSection).getByRole("textbox", { name: "Nominal Bore" });
+    const nominal = within(productSection).getByRole("combobox", { name: "Nominal Bore" });
     const sizeA = screen.getByRole("combobox", { name: "Size (A)" });
     const sizeB = screen.getByRole("combobox", { name: "Size (B)" });
 
-    expect(nominal).toHaveAttribute("readonly");
-    expect(nominal).toHaveValue("Not specified");
+    expect(nominal).toBeEnabled();
+    expect(nominal).toHaveValue("");
+    expect(within(productSection).queryByText("Uses Size (A) when set, otherwise Size (B).")).not.toBeInTheDocument();
     await user.selectOptions(sizeA, "b1");
-    expect(nominal).toHaveValue("38 mm");
-    await user.selectOptions(sizeB, "b2");
-    expect(nominal).toHaveValue("38 mm");
-    expect(sizeB).toHaveValue("b2");
+    expect(nominal).toHaveDisplayValue("38 mm (from fitting)");
+    await user.selectOptions(nominal, "b2");
+    expect(nominal).toHaveValue("b2");
+    expect(sizeA).toHaveValue("b1");
+    expect(sizeB).toHaveValue("");
+    await user.selectOptions(sizeB, "b1");
+    expect(nominal).toHaveValue("b2");
+    await user.selectOptions(nominal, "");
     await user.selectOptions(sizeA, "");
-    expect(nominal).toHaveValue("50 mm");
-    await user.selectOptions(sizeB, "");
-    expect(nominal).toHaveValue("Not specified");
+    expect(nominal).toHaveDisplayValue("38 mm (from fitting)");
   });
+
+  it.each([["b1", "b1"], ["", null]] as const)(
+    "saves an explicit hose bore independently including when cleared (%s)",
+    async (value, sent) => {
+      const user = userEvent.setup();
+      const b1 = { id: "b1", name: "38 mm", code: "38" };
+      const b2 = { id: "b2", name: "50 mm", code: "50" };
+      const end = { fitting: "", size: "", material: null, coupling: null, couplingAddOn: null, attachMethod: null };
+      const asset = {
+        id: "asset-1", assetNumber: "MTS0001", assetName: "Hose",
+        customer: { id: "c1", name: "Customer" }, location: { id: "l1", name: "Site" },
+        product: { id: "p1", name: "Product" }, hoseNominalBore: b2,
+        aEnd: { ...end, nominalBore: b1 }, bEnd: { ...end, nominalBore: b2 }
+      } as AssetRecord;
+      const onSubmit = vi.fn().mockResolvedValue(undefined);
+      render(<AssetForm asset={asset} configurationOptions={{ ...options, nominalBores: [b1, b2] }} open onClose={vi.fn()} onSubmit={onSubmit} />);
+      const field = await screen.findByRole("combobox", { name: "Nominal Bore" });
+      expect(field).toHaveValue("b2");
+      await user.selectOptions(field, value);
+      await user.click(screen.getByRole("button", { name: "Save asset" }));
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+      expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+        hoseNominalBoreId: sent, aEnd: asset.aEnd, bEnd: asset.bEnd
+      }));
+    }
+  );
 
   it("changing one end's selections never changes the other", async () => {
     const user = userEvent.setup();

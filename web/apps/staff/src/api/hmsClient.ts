@@ -426,6 +426,7 @@ interface ApiAsset {
   retest_schedule: ApiAssetRetestSchedule | null;
   a_end?: ApiAssetEnd | null;
   b_end?: ApiAssetEnd | null;
+  hose_nominal_bore?: ApiSummary | null;
   pressure_rating?: {
     nominal_bore_id: string;
     working_pressure_kpa: number;
@@ -1315,6 +1316,7 @@ function toAsset(asset: ApiAsset, etag: string | null = null): AssetRecord {
       retestSchedule: toAssetRetestSummary(asset.retest_schedule),
       aEnd: toAssetEnd(asset.a_end),
       bEnd: toAssetEnd(asset.b_end),
+      hoseNominalBore: asset.hose_nominal_bore ? toSummary(asset.hose_nominal_bore) : null,
       pressureRating: asset.pressure_rating
         ? {
             workingPressureKpa: asset.pressure_rating.working_pressure_kpa,
@@ -1645,6 +1647,7 @@ function assetPayload(values: AssetFormValues, mode: "create" | "update" = "crea
           ...(mode === "create" ? { status: "UPCOMING" } : {})
         }
       : null,
+    ...(values.hoseNominalBoreId !== undefined ? { hose_nominal_bore_id: values.hoseNominalBoreId } : {}),
     a_end: assetEndPayload(values.aEnd),
     b_end: assetEndPayload(values.bEnd)
   };

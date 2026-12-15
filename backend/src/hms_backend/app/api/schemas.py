@@ -510,6 +510,7 @@ class AssetWorkflowRead(BaseModel):
 
 
 class AssetRead(BaseModel):
+    hose_nominal_bore: LookupRead | None = None
     id: str
     asset_number: str
     asset_name: str | None
@@ -546,6 +547,7 @@ class AssetListResponse(BaseModel):
 
 
 class AssetCreate(BaseModel):
+    hose_nominal_bore_id: str | None = None
     customer_id: str
     location_id: str | None = None
     product_id: str
@@ -574,6 +576,7 @@ class AssetCreate(BaseModel):
 
 
 class AssetUpdate(BaseModel):
+    hose_nominal_bore_id: str | None = None
     customer_id: str | None = None
     location_id: str | None = None
     product_id: str | None = None
