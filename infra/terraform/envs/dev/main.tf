@@ -426,6 +426,20 @@ resource "aws_security_group" "ecs" {
     description = "Certificate engine from HMS ECS tasks"
   }
 
+  # Disabled by default. Retain signer-key isolation in Fargate; only this
+  # reviewed EC2 security group may call its private gRPC endpoint.
+  dynamic "ingress" {
+    for_each = var.on_demand_origin_security_group_id == "" ? [] : [var.on_demand_origin_security_group_id]
+
+    content {
+      from_port       = 50051
+      to_port         = 50051
+      protocol        = "tcp"
+      security_groups = [ingress.value]
+      description     = "Approved on-demand Dev EC2 to dedicated signing engine"
+    }
+  }
+
   egress {
     from_port   = 0
     to_port     = 0

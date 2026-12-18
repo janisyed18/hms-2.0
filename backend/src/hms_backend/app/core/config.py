@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     environment: str = "local"
     database_url: str = "sqlite+aiosqlite:///./hms_dev.db"
 
+    # On-demand synthetic Dev only. Empty by default, so existing deployments
+    # retain their current routing. A missing configured marker rejects writes.
+    on_demand_write_fence_path: str = ""
+
     # Public base URL used to build certificate verification links (QR codes).
     public_base_url: str = "http://127.0.0.1:8000"
 

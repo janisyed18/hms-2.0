@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "region": "ap-southeast-2",
+  "currency": "USD",
+  "pricing_source": "https://aws.amazon.com/pricing/",
+  "pricing_checked_at": "2026-11-29",
+  "ec2_hourly_usd": "REPLACE_WITH_REVIEWED_RATE",
+  "runtime_variable_hourly_usd": "REPLACE_WITH_REVIEWED_RATE",
+  "persistent_ebs_monthly_usd": "REPLACE_WITH_REVIEWED_AMOUNT",
+  "public_ipv4_monthly_usd": "REPLACE_WITH_REVIEWED_AMOUNT",
+  "signer_fargate_monthly_usd": "REPLACE_WITH_REVIEWED_AMOUNT",
+  "other_retained_monthly_usd": "REPLACE_WITH_REVIEWED_AMOUNT"
+}

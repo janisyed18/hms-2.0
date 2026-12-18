@@ -125,6 +125,22 @@ def test_malicious_leading_values_cannot_choose_the_identity() -> None:
     assert forged == honest == "198.51.100.20"
 
 
+def test_cloudfront_to_nginx_proxy_chain_resolves_real_viewer() -> None:
+    # CloudFront appends the true viewer; our nginx origin appends CloudFront.
+    # Attacker-controlled entries to the left cannot rotate the login rate key.
+    supplied_by_viewer = "192.0.2.1, 192.0.2.2"
+    real_viewer = "198.51.100.47"
+    cloudfront_appended = f"{supplied_by_viewer}, {real_viewer}"
+    nginx_forwarded = f"{cloudfront_appended}, {CLOUDFRONT}"
+    result = resolve_client_address(
+        peer="172.20.0.6",
+        forwarded_for=[nginx_forwarded],
+        edge_secret=EDGE_SECRET,
+    )
+    assert result == real_viewer
+    assert rate_limit_key(result) == real_viewer
+
+
 def test_multiple_header_lines_resolve_like_one_joined_line() -> None:
     resolved = resolve_client_address(
         peer=ALB_PEER,

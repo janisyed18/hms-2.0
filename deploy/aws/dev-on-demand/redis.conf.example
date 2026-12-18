@@ -1,0 +1,10 @@
+# Template ONLY: generate a long unique password; do not commit the real file.
+# This file must be provisioned out-of-band under /etc/hms-on-demand/redis.conf.
+bind 0.0.0.0
+protected-mode yes
+port 6379
+dir /data
+appendonly yes
+appendfsync everysec
+save 60 1
+requirepass REPLACE_WITH_A_UNIQUE_RANDOM_32_BYTE_PASSWORD
